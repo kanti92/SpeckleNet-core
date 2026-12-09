@@ -7,7 +7,7 @@ __author__ = "Carles Cantero Mitjans"
     annuli at random radii that wrap around the radial range, arcs of annuli, wedges, square patches
     and the centre disc of a patch. Everything here is a pure function of the frame size and of the
     random numbers it is given, so the same code serves the training masks, the stratified inference
-    passes and the tests. The star sits at ((H - 1) / 2, (W - 1) / 2), the centre convention of VIP
+    passes and the tests. The star sits at ``vip_hci.var.frame_center`` (H // 2, W // 2), the centre convention of VIP
     for every frame size, and radii are measured in pixels from it.
 """
 
@@ -31,7 +31,7 @@ def polar_grid(size, device=None):
     radius, theta : torch.Tensor (H, W) float32
     """
     H, W = (int(size), int(size)) if isinstance(size, int) else (int(size[0]), int(size[1]))
-    cy, cx = (H - 1) / 2.0, (W - 1) / 2.0
+    cy, cx = H // 2, W // 2  # vip_hci.var.frame_center: H/2 for even sides, (H-1)/2 for odd ones
     yy, xx = torch.meshgrid(torch.arange(H, dtype=torch.float32, device=device),
                             torch.arange(W, dtype=torch.float32, device=device), indexing="ij")
     radius = torch.sqrt((yy - cy) ** 2 + (xx - cx) ** 2)
@@ -49,7 +49,7 @@ def centre_disc_mask(size, radius):
     """Boolean (size, size) disc of the given radius (px) at the centre of a patch, the region hidden
     from the patch networks (U-Net++, ConStruct) and reconstructed by them."""
     r, _ = polar_grid(int(size))
-    return r <= float(radius)
+    return r < float(radius)
 
 
 def n_rings(length, width, gap, ratio, n_sharing=1):

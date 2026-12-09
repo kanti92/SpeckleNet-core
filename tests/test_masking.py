@@ -135,10 +135,15 @@ def test_disc_sampler_hides_the_centre_disc():
 
 
 def test_centre_disc_mask():
+    from specklenet_core.data.patches import centre_disc_mask as data_disc
+
     d = centre_disc_mask(32, 5)
     assert d.shape == (32, 32) and d.dtype == torch.bool
-    assert d[15, 15] and d[16, 16] and not d[0, 0]
-    assert torch.equal(d, d.flip(0)) and torch.equal(d, d.flip(1)) and torch.equal(d, d.T)
+    assert d[16, 16] and d[15, 15] and not d[0, 0]
+    assert torch.equal(d, d.T)  # symmetric about the diagonal, centred on VIP's (16, 16)
+    # the same disc as the data stage, for even and odd sizes
+    for size in (32, 33):
+        assert torch.equal(centre_disc_mask(size, 5), torch.from_numpy(data_disc(size, 5)))
 
 
 def test_valid_field_is_the_annulus():
