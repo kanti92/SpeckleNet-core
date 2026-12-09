@@ -29,6 +29,7 @@ dependencies = [
     "opencv-python-headless",
     "matplotlib",
     "tqdm",
+    "pandas",
 ]
 
 [project.optional-dependencies]
