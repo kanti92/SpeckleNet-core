@@ -42,7 +42,7 @@ Every product is derotated with VIP about VIP's frame centre. The only other rot
 
 ![Reduction of a synthetic cube](docs/figures/synthetic_reduction.png)
 
-*Synthetic data.* One frame of a synthetic sequence (Gaussian speckles that evolve slowly, a smooth halo, photon noise, 40 degrees of field rotation, a fake companion at 350 mas with a contrast of 1.5 × 10⁻³), the prediction of the speckle field by a masked U-Net trained for six minutes on a laptop CPU, the residual of that frame, the final image after derotation and median combination, and its signal-to-noise map. The companion was never shown to the network and is not in the training sequences. The figure is produced by the notebook below; nothing in this repository comes from telescope data.
+*Synthetic data.* From left to right, one raw frame of a synthetic sequence (Gaussian speckles that evolve slowly, a smooth halo, photon noise, the star blocked at the centre, 40 degrees of field rotation over 60 frames), the prediction of the speckle field for that frame by a masked U-Net trained for six minutes on a laptop CPU, the residual of that frame, the final image once the 60 residuals are derotated and median-combined, and its signal-to-noise map. The dashed circle marks a fake companion at 350 mas with a contrast of 1.5 × 10⁻³, invisible in the raw frame and absent from the prediction because the network cannot reproduce it from its surroundings. It was never shown to the network and is not in the training sequences. The figure is produced by the notebook below; nothing in this repository comes from telescope data.
 
 ## Usage
 

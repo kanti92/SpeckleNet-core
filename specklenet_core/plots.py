@@ -13,32 +13,50 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 
-def plot_reduction(adi, products, path, frame=0, title=None, bands=None):
-    """One row per band (all of them, or the indices ``bands``): raw frame ``frame``, its prediction, its
-    residual, the final image and the S/N map."""
+def _circle(ax, y, x, r, **kw):
+    ax.add_patch(plt.Circle((x, y), r, fill=False, lw=1.0, ls="--", **kw))
+
+
+def plot_reduction(adi, products, path, frame=0, title=None, bands=None, companion=None):
+    """One row per band (all of them, or the indices ``bands``) and one column per product: the raw frame
+    ``frame`` with the companion in it, the prediction of the speckle field for that frame, its residual, the
+    final image of the whole sequence and its S/N map. ``companion`` = ``(sep_mas, pa_deg)`` of a known or
+    injected companion in the derotated image draws a circle where it is, in that frame and in the final
+    image; the circle is ``1.5 FWHM`` wide so that it does not cover the source."""
     final, snr, pred, res = products["final"], products.get("snr"), products.get("pred"), products.get("residual")
     bands = list(range(final.shape[0])) if bands is None else [int(b) for b in bands]
-    cols = [("raw frame", lambda c: adi.cube[c, frame])]
+    T = adi.n_frames
+    cols = [(f"raw frame {frame + 1} of {T}\n(speckles, star blocked at the centre)", lambda c: adi.cube[c, frame], "frame")]
     if pred is not None:
-        cols.append(("prediction", lambda c: pred[c, frame]))
+        cols.append((f"prediction of the speckle field for frame {frame + 1}\n(the network reproduces the speckles, not the companion)",
+                     lambda c: pred[c, frame], "frame"))
     if res is not None:
-        cols.append(("residual", lambda c: res[c, frame]))
-    cols.append(("final image", lambda c: final[c]))
+        cols.append((f"residual of frame {frame + 1}\n(raw minus prediction)", lambda c: res[c, frame], "frame"))
+    cols.append((f"final image\n({T} residuals derotated and median-combined)", lambda c: final[c], "sky"))
     if snr is not None:
-        cols.append(("S/N map", lambda c: snr[c]))
-    fig, axes = plt.subplots(len(bands), len(cols), figsize=(3.2 * len(cols), 3.2 * len(bands)), squeeze=False)
+        cols.append(("S/N map\nof the final image", lambda c: snr[c], "sky"))
+    fig, axes = plt.subplots(len(bands), len(cols), figsize=(3.4 * len(cols), 3.6 * len(bands)), squeeze=False)
+    cy, cx = adi.center
     for i, c in enumerate(bands):
-        for j, (name, get) in enumerate(cols):
+        for j, (name, get, where) in enumerate(cols):
             ax = axes[i, j]
             im = ax.imshow(get(c), origin="lower", cmap="viridis")
             fig.colorbar(im, ax=ax, fraction=0.046, pad=0.02)
             ax.set_xticks([]), ax.set_yticks([])
+            if companion is not None:
+                sep_px = float(adi.mas_to_px(companion[0]))
+                pa = float(companion[1]) - (float(adi.angles[frame]) if where == "frame" else 0.0)
+                th = np.deg2rad(pa)
+                _circle(ax, cy + sep_px * np.sin(th), cx + sep_px * np.cos(th), 1.5 * float(adi.fwhm), color="w")
             if i == 0:
-                ax.set_title(name)
+                ax.set_title(name, fontsize=9)
             if j == 0:
                 ax.set_ylabel(str(adi.bands[c]) if adi.bands is not None else f"band {c}")
+    if companion is not None:
+        fig.text(0.5, 0.005, f"dashed circle: the companion, at {companion[0]:g} mas in the derotated image "
+                 f"(it rotates with the sky from frame to frame, the speckles do not)", ha="center", fontsize=9)
     fig.suptitle(title or adi.name)
-    fig.tight_layout()
+    fig.tight_layout(rect=(0, 0.03, 1, 1))
     fig.savefig(path, dpi=130)
     plt.close(fig)
     return path
