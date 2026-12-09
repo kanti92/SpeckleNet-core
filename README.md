@@ -38,20 +38,81 @@ Two things make this harder than ordinary image inpainting. The signal is up to 
 
 Every product is derotated with VIP about VIP's frame centre. The only other rotation in the package is the differentiable one inside the temporal loss, which is checked against VIP in the tests and is never used to measure anything.
 
-<!-- FIGURE -->
+## What it looks like
 
-<!-- USAGE -->
+![Reduction of a synthetic cube](docs/figures/synthetic_reduction.png)
+
+*Synthetic data.* One frame of a synthetic sequence (Gaussian speckles that evolve slowly, a smooth halo, photon noise, 40 degrees of field rotation, a fake companion at 350 mas with a contrast of 1.5 × 10⁻³), the prediction of the speckle field by a masked U-Net trained for six minutes on a laptop CPU, the residual of that frame, the final image after derotation and median combination, and its signal-to-noise map. The companion was never shown to the network and is not in the training sequences. The figure is produced by the notebook below; nothing in this repository comes from telescope data.
+
+## Usage
+
+Install the package and run the whole chain on synthetic data in a few minutes on a CPU, without any telescope data.
+
+```bash
+pip install -e .[dev]
+specklenet synthetic --out cubes/train00.npz --seed 0        # repeat with a few seeds
+specklenet synthetic --out cubes/planet.npz --seed 101 --companion 350,60,1.5e-3
+specklenet build    --config configs/build.json                  # clean, normalise, context channels, HDF5
+specklenet train    --config configs/train.json                  # masked U-Net + temporal-variance loss
+specklenet predict  --config configs/predict.json --cube cubes/planet.npz   # residual, final image, S/N map
+specklenet evaluate --config configs/eval.json    --cube cubes/clean.npz    # contrast curve vs annular PCA
+specklenet ttt      --config configs/train.json   --cube cubes/planet.npz   # adapt the prior to one cube
+```
+
+Every command takes one JSON configuration and `section.key=value` overrides on the command line, for example `specklenet train --config configs/train.json model.name=mae train.epochs=50`. The run directory holds the weights (`best.pt`, `last.pt`), the resume point, the history and a `config.json` from which inference rebuilds the model, the mask sampler and the normaliser. `predict` and `evaluate` take `weights=ttt` to use the adapted weights of the cube.
+
+For real data, the reader in `specklenet_core/data/io.py` loads a sequence, its parallactic angles and its point-spread function from FITS files into one `ADICube`, and `cubes` or `root` plus `pattern` in the `data` section point the builder at them. The reader covers the layout of one instrument's archive; another instrument needs a reader of a few lines returning the same object.
+
+The notebook [`notebooks/01_end_to_end_synthetic.ipynb`](notebooks/01_end_to_end_synthetic.ipynb) runs these steps from Python, with the figures, and ends with the contrast curve and the test-time adaptation. It is executed and committed with its outputs, so it can be read without running it.
+
+The stages are also a library:
+
+```python
+from specklenet_core.synthetic import make_synthetic_cube
+from specklenet_core.data import Cleaner, Normalizer
+from specklenet_core.masking import MaskSampler
+from specklenet_core.models import build_model
+from specklenet_core.inference import reduce
+
+adi = Cleaner(bad_frames=True).run(make_synthetic_cube(seed=0))   # ADICube (bands, frames, H, W)
+normalizer = Normalizer(kind="signed_log").fit([adi])
+sampler = MaskSampler(adi.size, shape="annulus", width_px=8, ratio=0.5, r_in_px=6)
+model = build_model("unet", n_bands=2, n_context=5, base_channels=32, depth=4)   # untrained here
+products = reduce(model, adi, normalizer, sampler, K=20)       # pred, residual, final, snr, coverage
+```
 
 ## Repository layout
 
-<!-- LAYOUT -->
+```
+specklenet_core/
+    types.py          ADICube, the one object every stage passes around
+    synthetic.py      synthetic sequences with speckles, halo, noise, rotation and fake companions
+    data/             io (FITS, npz), clean, normalize, context, split, patches, build (HDF5), loader
+    masking/          mask shapes, band modes, stratified coverage, token masks
+    models/           base contract, blocks, unet, temporal (attention, ConvLSTM, 3-D), mae, videomae,
+                      resnet, unetpp, construct, vae, registry
+    losses/           masked Huber in sigma units, temporal variance, flux preservation, VAE, balancing
+    training/         trainer (schedule, AMP, checkpoints, resume), augmentations, test-time training
+    inference/        K-pass prediction, residual, ridge gain, derotation, S/N map, classical baselines
+    evaluation/       injections, contrast curves, paired comparison, baselines
+    config.py         the configuration file and its overrides
+    pipeline.py       one function per command, the only module that knows every stage
+    plots.py          the figures of predict and evaluate
+    cli.py            specklenet synthetic | build | train | ttt | predict | evaluate
+configs/              build, train, predict, eval examples
+notebooks/            the end-to-end demonstration on synthetic data
+docs/architecture.md  conventions and the contract between the stages
+tests/                pytest suite, CPU only, on synthetic cubes
+```
+
+The dependency between stages goes one way, each stage imports only from the stages above it, and `pipeline.py` is the only place where they meet. Arrays are `(bands, frames, H, W)` everywhere, the network sees normalised units and every measurement is made in raw units, the frame centre and every derotation are VIP's, and every random choice takes an explicit generator.
 
 ## Development
 
 ```bash
 pip install -e .[dev]
 ruff check .      # linter (syntax errors, undefined names, unused imports)
-pytest -q         # test suite on synthetic cubes, CPU only, about two minutes
+pytest -q         # 230 tests on synthetic cubes, CPU only, about one minute
 ```
 
 The same two commands run in GitHub Actions ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)) on Python 3.10 and 3.12 for every push to `main` and every pull request. The design of the package and the contract between its stages are in [`docs/architecture.md`](docs/architecture.md).

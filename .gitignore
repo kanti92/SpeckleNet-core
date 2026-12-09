@@ -18,3 +18,8 @@ dist/
 *.pth
 runs/
 datasets/
+
+# Outputs of runs and notebooks
+runs/
+datasets/
+notebooks/demo_run/

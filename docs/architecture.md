@@ -213,7 +213,41 @@ serves the models and the baselines.
 
 ## config and cli
 
-`config.py` holds the dataclasses (`DataConfig`, `MaskConfig`, `ModelConfig`, `TrainConfig`, `PredictConfig`,
-`EvalConfig`) and `load_config(path) -> Config` from JSON with validation and defaults. `cli.py` exposes
-`specklenet build | train | ttt | predict | evaluate --config file.json [overrides]`. `configs/` holds one
-example JSON per command, with relative paths only.
+`config.py` holds the dataclasses `DataConfig`, `MaskConfig`, `ModelConfig` and `Config`, whose `train`,
+`ttt`, `predict` and `evaluate` sections are plain dicts validated by the stage that reads them
+(`TrainConfig.from_dict`, the keyword arguments of `adapt`, `reduce` and `contrast_curve`).
+`load_config(path_or_dict, overrides) -> Config` reads JSON, applies `section.key=value` overrides (values
+parsed as JSON when they parse) and rejects unknown keys. `cli.py` exposes
+`specklenet synthetic | build | train | ttt | predict | evaluate --config file.json [overrides]`. `configs/`
+holds one example JSON per command, with relative paths only.
+
+`pipeline.py` is the only module that knows every stage, one function per command:
+
+```python
+train_from_config(cfg) -> history dict                      # picks dataset class, sampler and channel counts for the model family
+load_run(run_dir, device, weights="best.pt") -> (model, sampler, normalizer, run_cfg)   # from config.json of the run
+prepare_cube(cfg, cube_path, normalizer) -> (adi, adi_norm)  # load, clean as in the training, normalise
+ttt_from_config(cfg, cube_path) -> (adapted model, trajectory)        # run_dir/ttt/<cube>/{adapted.pt, trajectory.csv, summary.json}
+predict_from_config(cfg, cube_path) -> (products, summary)  # run_dir/predict/<cube>/{products.npz, summary.json, reduction.png}
+evaluate_from_config(cfg, cube_path) -> (curves, paired, summary)     # run_dir/evaluate/<cube>/{curve_*.csv, paired_*.csv, summary.json, contrast.png}
+```
+
+`predict` and `evaluate` read back from the run how the context channels and the reference frames were
+built (`channel_names`, `reference` and the dataset meta), so that inference cannot be fed channels the
+model was not trained on. `weights` in their section is `best.pt`, `last.pt`, a path, or `ttt` for the
+adapted weights of the cube. The `evaluate` section lists the baselines as `{"algo": median | pca_annular |
+pca, **kwargs}`; every curve is computed with the same injections. `plots.py` draws the two figures
+(`plot_reduction`, `plot_contrast`) with the automatic colour scale of imshow.
+
+## Deviations from this document found while building
+
+Recorded here rather than silently changing the text above.
+
+- `models/base.py` holds `MaskedModel`, `prepare_input` and `predict_batch`; VideoMAE is `window_based`
+  and `UNet3D`, `ConvLSTMUNet` and `SymAttentionUNet` are `fills_all_frames`.
+- `coverage` takes the minimum over bands, so K passes guarantee every pixel of every band.
+- `vae` is in the registry with `n_context` ignored; it is trained with `task="denoise"`.
+- `centre_disc_mask` exists in `masking` (torch) and in `data.patches` (numpy); both use `frame_center`
+  and the strict inequality, and a test checks they agree.
+- `Trainer.fit` returns `history_dict()`, the per-epoch lists plus `best_epoch`, `best_val`, `last_epoch`,
+  `stopped_by_budget`, `lr_reductions`, `n_params`, `sigma`, the same content as `history.json`.

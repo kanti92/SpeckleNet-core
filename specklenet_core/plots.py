@@ -6,18 +6,18 @@ __author__ = "Carles Cantero Mitjans"
     The two figures the CLI writes, one per command: the products of a reduction (raw frame, prediction,
     residual, final image, S/N map per band) and the contrast curves of a model against its baselines.
     Every map keeps the automatic colour scale of imshow; nothing here is needed to use the stages.
+    Figures are written to a file and closed, so the backend in use does not matter.
 """
 
-import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-import numpy as np  # noqa: E402
+import matplotlib.pyplot as plt
+import numpy as np
 
 
-def plot_reduction(adi, products, path, frame=0, title=None):
-    """One row per band: raw frame ``frame``, its prediction, its residual, the final image and the S/N map."""
+def plot_reduction(adi, products, path, frame=0, title=None, bands=None):
+    """One row per band (all of them, or the indices ``bands``): raw frame ``frame``, its prediction, its
+    residual, the final image and the S/N map."""
     final, snr, pred, res = products["final"], products.get("snr"), products.get("pred"), products.get("residual")
+    bands = list(range(final.shape[0])) if bands is None else [int(b) for b in bands]
     cols = [("raw frame", lambda c: adi.cube[c, frame])]
     if pred is not None:
         cols.append(("prediction", lambda c: pred[c, frame]))
@@ -26,15 +26,14 @@ def plot_reduction(adi, products, path, frame=0, title=None):
     cols.append(("final image", lambda c: final[c]))
     if snr is not None:
         cols.append(("S/N map", lambda c: snr[c]))
-    C = final.shape[0]
-    fig, axes = plt.subplots(C, len(cols), figsize=(3.2 * len(cols), 3.2 * C), squeeze=False)
-    for c in range(C):
+    fig, axes = plt.subplots(len(bands), len(cols), figsize=(3.2 * len(cols), 3.2 * len(bands)), squeeze=False)
+    for i, c in enumerate(bands):
         for j, (name, get) in enumerate(cols):
-            ax = axes[c, j]
+            ax = axes[i, j]
             im = ax.imshow(get(c), origin="lower", cmap="viridis")
             fig.colorbar(im, ax=ax, fraction=0.046, pad=0.02)
             ax.set_xticks([]), ax.set_yticks([])
-            if c == 0:
+            if i == 0:
                 ax.set_title(name)
             if j == 0:
                 ax.set_ylabel(str(adi.bands[c]) if adi.bands is not None else f"band {c}")

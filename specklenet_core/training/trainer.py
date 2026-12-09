@@ -508,15 +508,19 @@ class Trainer:
                              cfg.time_budget_h, epoch, per_epoch / 60.0, self.ckpt_dir / "resume.pt")
                     self._write_history()
                     break
-        return self.history
+        return self.history_dict()
+
+    def history_dict(self):
+        """The per-epoch history plus the summary of the run (what history.json holds and what ``fit`` returns):
+        ``best_epoch``, ``best_val``, ``last_epoch``, ``stopped_by_budget``, ``lr_reductions``, ``n_params``, ``sigma``."""
+        return {**self.history, "best_epoch": self.best_epoch, "best_val": self.best_val if self.best_epoch else None,
+                "last_epoch": self.epoch, "stopped_by_budget": self.stopped_by_budget,
+                "lr_reductions": self.schedule.reductions,
+                "n_params": int(sum(p.numel() for p in self.model.parameters())),
+                "sigma": None if self.sigma is None else [float(s) for s in self.sigma]}
 
     def _write_history(self):
-        out = {**self.history, "best_epoch": self.best_epoch, "best_val": self.best_val if self.best_epoch else None,
-               "last_epoch": self.epoch, "stopped_by_budget": self.stopped_by_budget,
-               "lr_reductions": self.schedule.reductions,
-               "n_params": int(sum(p.numel() for p in self.model.parameters())),
-               "sigma": None if self.sigma is None else [float(s) for s in self.sigma]}
-        write_json(self.ckpt_dir / "history.json", out)
+        write_json(self.ckpt_dir / "history.json", self.history_dict())
 
     # -- checkpoints -------------------------------------------------------------------------------------
     def save(self, path, kind="weights"):
