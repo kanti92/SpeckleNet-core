@@ -9,6 +9,9 @@ __author__ = "Carles Cantero Mitjans"
 
 import json
 
+import numpy as np
+import pandas as pd
+
 import pytest
 
 from specklenet_core.cli import main
@@ -65,3 +68,47 @@ def test_ttt_command_adapts_a_cube(run):
     assert (out / "adapted.pt").exists() and (out / "trajectory.csv").exists() and (out / "summary.json").exists()
     summary = json.loads((out / "summary.json").read_text())
     assert summary["params"] == "norm" and summary["stopped_at"] == 4
+
+
+def test_predict_command_writes_the_products(run):
+    root, path, cfg = run
+    main(["train", "--config", str(path)])
+    main(["predict", "--config", str(path), "--cube", str(root / "cubes" / "c1.npz"), "predict.K=2",
+          "predict.save_cubes=true"])
+    out = root / "run" / "predict" / "c1"
+    for f in ("products.npz", "summary.json", "reduction.png"):
+        assert (out / f).exists(), f
+    prod = np.load(out / "products.npz")
+    assert prod["final"].shape == (2, 48, 48) and prod["snr"].shape == (2, 48, 48)
+    assert prod["pred"].shape[0] == 2 and prod["residual"].shape == prod["pred"].shape
+    assert (prod["coverage"] >= 1).any() and np.isfinite(prod["final"]).all()
+    summary = json.loads((out / "summary.json").read_text())
+    assert summary["cube"] == "c1" and summary["K"] == 2 and len(summary["peak"]) == 2
+    assert summary["weights"].endswith("best.pt")
+    # the adapted weights of a cube are used when weights = "ttt"
+    main(["ttt", "--config", str(path), "--cube", str(root / "cubes" / "c1.npz")])
+    main(["predict", "--config", str(path), "--cube", str(root / "cubes" / "c1.npz"), "predict.K=2",
+          "predict.weights=ttt", f"predict.out={root / 'adapted_predict'}", "predict.figure=false"])
+    again = json.loads((root / "adapted_predict" / "summary.json").read_text())
+    assert again["weights"].endswith("adapted.pt") and not (root / "adapted_predict" / "reduction.png").exists()
+    with pytest.raises(FileNotFoundError):
+        main(["predict", "--config", str(path), "--cube", str(root / "cubes" / "c2.npz"), "predict.weights=ttt"])
+
+
+def test_evaluate_command_writes_the_curves(run):
+    root, path, cfg = run
+    main(["train", "--config", str(path)])
+    main(["evaluate", "--config", str(path), "--cube", str(root / "cubes" / "c1.npz"), "evaluate.K=2",
+          "evaluate.seps_mas=[150, 200]", "evaluate.n_positions=2", "evaluate.contrast=0.01",
+          'evaluate.baselines=[{"algo": "median"}, {"algo": "pca", "ncomp": 2}]', "evaluate.imlib=opencv"])
+    out = root / "run" / "evaluate" / "c1"
+    for f in ("curve_model.csv", "curve_median.csv", "curve_pca_k2.csv", "paired_median.csv", "paired_pca_k2.csv",
+              "summary.json", "contrast.png"):
+        assert (out / f).exists(), f
+    curve = pd.read_csv(out / "curve_model.csv")
+    assert list(curve["sep_mas"]) == [150.0, 200.0] and (curve["n_positions"] == 2).all()
+    assert np.isfinite(curve["contrast_5sigma_equivalent"]).all()
+    paired = pd.read_csv(out / "paired_median.csv")
+    assert list(paired.columns) == ["sep_mas", "contrast_a", "contrast_b", "dmag", "reached"]
+    summary = json.loads((out / "summary.json").read_text())
+    assert set(summary["gain_mag"]) == {"median", "pca_k2"} and summary["seps_mas"] == [150.0, 200.0]

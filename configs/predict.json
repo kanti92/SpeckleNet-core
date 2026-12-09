@@ -1,0 +1,6 @@
+{
+  "data": {"cleaner": {"fov_size": 96, "bad_frames": true, "bad_pixels": true, "max_frames": 200}},
+  "predict": {"K": 20, "batch_size": 32, "weights": "best.pt", "snr": true, "save_cubes": false, "figure": true},
+  "run_dir": "runs/unet_annulus",
+  "seed": 0
+}
