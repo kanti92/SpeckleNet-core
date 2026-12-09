@@ -1,0 +1,12 @@
+{
+  "data": {
+    "root": "datasets/cubes",
+    "pattern": "*.npz",
+    "output": "datasets/train.h5",
+    "cleaner": {"fov_size": 96, "bad_frames": true, "bad_pixels": true, "max_frames": 200},
+    "normalizer": {"kind": "signed_log", "scope": "fullframe", "stat": "mean_std"},
+    "builder": {"context": true, "frames": true, "patches": {"size": 32, "n_per_frame": 16}, "max_frames": 200,
+                "val_frac": 0.2, "test_frac": 0.0, "seed": 0, "store_dtype": "float16"}
+  },
+  "run_dir": "runs/demo"
+}
