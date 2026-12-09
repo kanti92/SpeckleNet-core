@@ -96,7 +96,7 @@ degrees. `meta["truth"]` records the companions.
 | `context.py` | `cube_context(adi_norm, annulus_fwhm=1.0, min_rot_fwhm=1.0) -> np.ndarray (R, T, H, W)` with channels `[median per band, std per band, n_ref]` built from the frames that rotated enough; `reference_frames(adi_norm, n=8, mode="mosaic" or "direct", sep_mas=None, tags=True, rng=None) -> (np.ndarray (T, n, S, H, W), names)` |
 | `split.py` | `stable_order(names, seed) -> list` (blake2b of `seed:name`), `split_cubes(names, val_frac, test_frac, seed) -> dict(train, valid, test)` |
 | `build.py` | `class DatasetBuilder(cleaner, normalizer, context=True, frames=True, patches=None, max_frames=200, val_frac=0.15, test_frac=0.0, seed=0, store_dtype="float16")`, `build(cubes: list[ADICube] or paths, out_path) -> Path` writes the h5 below; `read_meta(path)` |
-| `patches.py` | `extract_patches(adi_norm, size=32, n_per_frame=64, r_in_fwhm=1.5, r_out=None, rng) -> (patches (N, C, p, p), centres (N, 2), frame_idx (N,))`; `centre_disc_mask(size, radius) -> bool (p, p)`; `patch_sequences(...)` for the window of VideoMAE |
+| `patches.py` | `extract_patches(adi_norm, size=32, n_per_frame=64, r_in_fwhm=1.5, r_out=None, rng=None) -> (patches (N, C, p, p), centres (N, 2), frame_idx (N,))` (`rng` required); `centre_disc_mask(size, radius) -> bool (p, p)` (the same function is exposed by `masking`, which may not be imported from `data`); `patch_sequences(...)` for the window of VideoMAE |
 | `loader.py` | `class FrameDataset(h5_path, split, bands=None, context=True, reference=None, dtype="float32", in_memory=True)` returning dict `x (Cin, H, W)`, `angle`, `cube_id`, `frame_idx`, and `ref (n, S, H, W)` when reference frames are requested; `class PatchDataset(...)` returning `x (C, p, p)`; `class WindowDataset(h5_path, split, window=16)` returning `x (W, C, H, W)` for VideoMAE; `make_loader(dataset, batch_size, shuffle, num_workers, generator, balance_cubes=False)`; `cube_sequence_sampler(dataset, seq_frames, generator)` for the temporal loss |
 
 HDF5 layout written by `build.py`:
@@ -126,7 +126,7 @@ class MaskSampler:
 
 Shapes `annulus`, `arc`, `wedge`, `grid` (square patches, for the patch U-Net) and `disc` (the centre disc of a
 patch, for U-Net++ and ConStruct). Band modes `shared`, `independent`, `complementary`, `band`, `mixed`.
-`coverage(masks) -> (H, W) int` counts how often each pixel was hidden. Token masks for the MAE family are
+`coverage(masks, per_band=False) -> (H, W) int` counts how often each pixel was hidden (the minimum over bands for `(K, C, H, W)` masks, or `(C, H, W)` with `per_band=True`). `strata(K)` with `K >= L / width_px` radial strata hides every valid pixel at least once by construction; inference checks `coverage` anyway and adds passes if needed. Token masks for the MAE family are
 derived from pixel masks with `pixel_to_token_mask(mask, patch)` (a token is hidden when any of its pixels is).
 
 ## models
@@ -147,10 +147,12 @@ def forward(self, x, mask, ref=None, valid=None) -> torch.Tensor   # prediction 
 - Hyper-parameters are constructor arguments with the defaults of the research code; the registry maps a
   name to a class: `unet`, `unet_frame_attention`, `unet_sym_attention`, `unet_convlstm`, `unet3d`, `mae`,
   `mae_cross`, `resnet_dilated`, `unetpp`, `construct`, `videomae`. `build_model(name, **kwargs)`.
-- `VAE` is the one non-masked network, `forward(x) -> (recon, mu, logvar)`, trained as a denoiser.
+- `VAE` is the one non-masked network, `forward(x, generator=None) -> (recon, mu, logvar)`, trained as a denoiser; it is in the registry as `vae` for convenience.
+- `VideoMAE` works on windows, `forward(x (B, T, Cin, H, W), mask) -> (B, T, C, H, W)`, flag `window_based = True`; the loss is taken on `model.predicted_mask(mask, T)` (whole tubelets).
+- The time models that fill every frame (`unet_sym_attention`, `unet_convlstm`, `unet3d`) return `(B, n+1, C, H, W)`, the frame first and then the slots in `ref` order; the loss weights slot j by `valid[:, j]`. Their context channels go to the frame's slot only, the reference slots receive zeros there, which is what closes the statistics leak of the research code.
 - No network knows about files, cubes, normalisation or losses.
 
-Modules: `blocks.py` (adaptive GroupNorm, residual ConvBlock, DropPath, bottleneck attention, transformer block,
+Modules: `base.py` (`MaskedModel`, `prepare_input`, `predict_batch`), `blocks.py` (adaptive GroupNorm, residual ConvBlock, DropPath, bottleneck attention, transformer block,
 patch embedding, learned 2-D positional embedding), `unet.py`, `temporal.py` (frame attention, symmetric
 attention, ConvLSTM mixing, 3-D U-Net), `mae.py` (MAE and cross-attention MAE), `videomae.py` (tubelet embedding,
 tube masking, space-time attention), `resnet.py`, `unetpp.py`, `construct.py`, `vae.py`, `registry.py`.
