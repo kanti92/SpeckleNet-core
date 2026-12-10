@@ -68,6 +68,8 @@ The loss grows with the flexibility of the model, since the more faithfully a mo
 
 Planet self-subtraction is therefore not a flaw of one particular algorithm but a consequence of fitting the model to the very data in which the planet is searched for. Avoiding it calls for a model of the speckle noise that is not fitted to the cube under study, and this is the starting point of SpeckleNet.
 
+## What SpeckleNet proposes
+
 ### The task
 
 SpeckleNet addresses the first step, the model of the speckle noise in every frame, and leaves the rest of the procedure unchanged. Instead of building the model from the sequence under study, it trains a neural network on thousands of sequences of other stars. Such a network knows beforehand what speckle fields look like, and it does not need to fit the one that hides the planet.
