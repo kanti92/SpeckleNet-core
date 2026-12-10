@@ -33,6 +33,19 @@ SpeckleNet replaces only the first step, the model of the speckles, and keeps th
 
 Two things make this harder than ordinary image inpainting. The planet is up to a million times fainter than the texture, so the reconstruction must be unbiased down to the level of the photon noise, which is why the loss is measured in units of that noise and why the prediction at each pixel is averaged over several masks. And the texture is not fixed, it evolves slowly from frame to frame, so the neighbouring frames carry information and the networks receive them, as extra channels or through attention over the sequence.
 
+![The input channels of the network, the masked U-Net, its prediction of the hidden pixels and the loss](docs/figures/model_inputs.png)
+
+*What every network of the package receives and returns, drawn with the real channels of the synthetic example. The two bands with the hidden pixels replaced by a learned token, one mask channel per band and five context channels computed from the rest of the sequence go through the network, which predicts the hidden pixels. The loss is computed on those pixels only.*
+
+## Why it is an interesting machine learning problem
+
+- **Masked modelling of scientific video.** SpeckleNet belongs to the family of masked image modelling, as masked autoencoders, applied to short multi-band videos in which the signal of interest is up to a million times fainter than the background.
+- **Anomaly detection by reconstruction.** The network learns the distribution of the noise from the sequences of other stars. A planet, isolated and unrelated to its surroundings, is precisely what it cannot generate, so detection reduces to the difference between the observation and its reconstruction, and no labelled planets are needed.
+- **Hallucination is a failure, not a feature.** A generative model that fills a gap with plausible texture can paint a speckle over a planet and erase it, or leave a blob that looks like one. SpeckleNet therefore predicts a single best estimate of the hidden pixels instead of sampling them, measures the loss in units of the photon noise and averages every pixel over many masks.
+- **No leakage of the target.** The context channels are computed only from the frames in which the planet has moved away from the pixel, so the network cannot copy the planet from the rest of the sequence.
+- **Distribution shift between stars.** Every star, night and instrument setting gives a slightly different noise. A prior trained on thousands of sequences is adapted to each new sequence by test-time training on that sequence alone, with half of its frames held out to decide when to stop.
+- **Physics as supervision.** The temporal loss turns the observing strategy into an objective, since once the rotation of the sky is undone the residual of a sequence must be constant in time at every pixel.
+
 ## Quickstart
 
 Install the package and run the whole chain on synthetic data in a few minutes on a CPU, without any telescope data. The generator flags set the star's brightness, the strength of the speckles relative to it and the structured drift of the speckle field over the sequence.

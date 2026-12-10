@@ -26,6 +26,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 from matplotlib.colors import to_rgb  # noqa: E402
+from matplotlib.patheffects import withStroke  # noqa: E402
 from PIL import Image  # noqa: E402
 from scipy.spatial import cKDTree  # noqa: E402
 
@@ -46,7 +47,7 @@ BANDS, FRAME, SEED = ("H2", "H3"), 0, 101  # the two synthetic bands, 6 % apart 
 N_PASSES = 40  # passes drawn before the coverage is completed
 CANDIDATES = 6  # draws per pass, the one that adds the most new pixels is kept
 SLOW = 4  # the first passes are shown in two steps, the mask and then the prediction
-HIDDEN, EDGE, EMPTY, MARK = "#8d96a3", "#7fe3ff", "#eef0f3", "#7fe3ff"
+HIDDEN, EDGE, EMPTY, MARK, STAR = "#8d96a3", "#7fe3ff", "#eef0f3", "#7fe3ff", "#ffd84a"
 SLOW_MS, FAST_MS, END_MS, HOLD_MS = 700, 140, 900, 4200
 
 
@@ -153,7 +154,7 @@ def main():
         fig = plt.figure(figsize=(12.0, 7.6), dpi=88)
         fig.patch.set_facecolor("white")
         w, gap, left, h, bottoms = 0.26, 0.07, 0.055, 0.395, (0.5, 0.08)
-        titles = (("(a) Telescope observation", "noise + planet"),
+        titles = (("(a) Telescope observation of a star", "noise + planet"),
                   ("(b) Noise model", "deep neural network prediction"), ("(c) Residual", ""))
         for c, bottom in enumerate(bottoms):
             axes = [fig.add_axes((left + i * (w + gap), bottom, w, h)) for i in range(3)]
@@ -192,6 +193,11 @@ def main():
                 solid = end and i == 2
                 ax.add_patch(plt.Circle(planet, ring, fill=False, color=MARK, lw=2.0 if solid else 1.2,
                                         ls="-" if solid else "--"))
+            # the star, hidden by the coronagraph at the centre of every image
+            for ax in axes:
+                ax.plot([half], [half], marker="*", ms=17, color=STAR, mec="#333", mew=0.8, zorder=5)
+            axes[0].text(half, half - 9.5, "star", color="white", ha="center", va="top", fontsize=11.5,
+                         fontweight="bold", zorder=5, path_effects=[withStroke(linewidth=2.5, foreground="#222")])
             if end:
                 axes[2].text(planet[0], planet[1] + ring + 2.5, "planet", color="white", ha="center", va="bottom",
                              fontsize=12, fontweight="bold")
