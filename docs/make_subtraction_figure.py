@@ -7,7 +7,8 @@ behind a perfect coronagraph, and a faint planet rotates around the star with th
 - Left: one exposure of the sequence.
 - Centre: the model of its speckle noise, here the simplest classical one, the median of all the exposures. The
   planet moves from one exposure to the next, so it does not enter the median.
-- Right: the exposure minus the model. The speckles are gone and the planet is left.
+- Right: the exposure minus the model. Most of the speckles are gone, and the planet is still hard to tell from
+  what remains of them.
 
     python docs/make_subtraction_figure.py
 """
@@ -23,8 +24,8 @@ from scipy.ndimage import shift  # noqa: E402
 
 N, NPUP = 256, 64  # array and pupil diameter in pixels, so one resolution element is N / NPUP = 4 pixels
 N_FRAMES, ROTATION = 40, 90.0  # exposures and total rotation of the sky (degrees)
-STATIC_RMS, CHANGING_RMS = 0.35, 0.05  # phase aberrations in radians, fixed and changing between exposures
-RADIUS, START_ANGLE, PLANET = 50.0, 195.0, 5e-4  # planet: separation (pixels), first angle, brightness
+STATIC_RMS, CHANGING_RMS = 0.35, 0.10  # phase aberrations in radians, fixed and changing between exposures
+RADIUS, START_ANGLE, PLANET = 50.0, 195.0, 2.8e-5  # planet: separation (pixels), first angle, brightness
 HALF = 80  # half width of the panels in pixels
 SHOWN = 13  # the exposure of the figure
 
