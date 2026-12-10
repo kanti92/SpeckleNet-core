@@ -1,6 +1,6 @@
 """Animation of the README: an ADI observation, from the cube as recorded to the final image.
 
-The same small simulation as ``make_subtraction_figure.py``, a sequence of 40 exposures at one wavelength. The
+A small simulation, meant as an illustration, of a sequence of 40 exposures at one wavelength. The
 speckle field comes from static aberrations of the optics, plus a small part that changes from one exposure to
 the next, behind a perfect coronagraph, and a faint planet rotates around the star with the sky. The frames are
 drawn as sheets seen at an angle and stacked in time, as in ``make_adi_sdi_figure.py``. The animation has six
