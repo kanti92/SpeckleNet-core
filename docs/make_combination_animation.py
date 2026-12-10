@@ -4,7 +4,7 @@ A small simulation, meant as an illustration, of a sequence of 40 exposures at o
 speckle field comes from static aberrations of the optics, plus a small part that changes from one exposure to
 the next, behind a perfect coronagraph, and a faint planet rotates around the star with the sky. The frames are
 drawn as sheets seen at an angle and stacked in time, as in ``make_adi_sdi_figure.py``. The animation has six
-parts.
+parts, labelled (a) to (f) in the headings so that the text of the README can refer to them.
 
 1. The cube as recorded builds up, four of its 40 frames. Three speckles are followed with a square, they do not
    move, and the planet lies at a different place in each frame.
@@ -224,7 +224,7 @@ def main():
         for artist in ax.images + ax.patches + ax.lines + ax.texts:
             artist.remove()
         # the cube as recorded
-        heading(0, "ADI cube")
+        heading(0, "(a) ADI cube")
         for level, k in list(zip(levels, SHOWN))[:sheets]:
             lay(np.sqrt(np.clip(frames[k][cut, cut], 0, None)), level, 0, planet=places[level], order=level,
                 squares=tracked, cmap="inferno", vmin=0, vmax=bright**0.5)
@@ -236,7 +236,7 @@ def main():
         state(0, "as recorded, the speckles (squares)\ndo not move, the planet (circle) does")
         # the model of the speckles, the same for every frame
         out = part > 2 or (part == 2 and fade == 1)  # the model is fully there
-        heading(model_x, "Speckle model", part > 2 or (part == 2 and fade > 0))
+        heading(model_x, "(b) Speckle model", part > 2 or (part == 2 and fade > 0))
         if part == 2:
             between(model_x / 2, "model", True)
         else:
@@ -252,7 +252,7 @@ def main():
                 through([s] * len(SHOWN), model_x, TRACK)
             state(model_x, f"median of the {N_FRAMES} frames,\nthe planet is not in it")
         # the cube of residuals, as subtracted and then rotated back
-        heading(centre_x, "Cube of residuals", part >= 3)
+        heading(centre_x, "(d) Rotated residuals" if part >= 4 else "(c) Cube of residuals", part >= 3)
         sign((model_x + centre_x) / 2 + 5, "=", part >= 3)
         for level, k in zip(levels, SHOWN):
             if part < 3:
@@ -271,7 +271,7 @@ def main():
                 state(centre_x, "every frame rotated back,\nthe planet lines up (circles)")
         # the mean of the rotated frames, seen from the front
         mid = levels.mean()
-        heading(right_x, "Final image", part >= 5)
+        heading(right_x, "(e) Final image", part >= 5)
         between((centre_x + right_x) / 2 + 22, "average", part >= 5 and merge == 1)
         if part == 5 and merge < 1:  # the frames of the cube leave it and come together
             ease = merge * merge * (3 - 2 * merge)
@@ -289,7 +289,7 @@ def main():
         if part < 5 or merge < 1:
             placeholder(mid, right_x, flat=True)
         # its map of signal-to-noise ratio
-        heading(snr_x, "S/N map", part == 6)
+        heading(snr_x, "(f) S/N map", part == 6)
         between((right_x + snr_x) / 2, "to S/N", part == 6)
         if part == 6:
             lay(final, mid, snr_x, flat=1.0, order=20, size=BIG, vmin=-faint, vmax=faint)
