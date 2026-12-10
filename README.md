@@ -56,7 +56,7 @@ The algorithm first builds a model of the speckle noise (Figure 4b), and it buil
 
 ![An ADI observation, from the cube as recorded to the final image and its S/N map](docs/figures/residual_combination.gif)
 
-***Figure 4.** Animation of the whole procedure for a simulated ADI sequence. Each sheet is one frame. **(a)** Four of the 40 frames as recorded, where three speckles (blue squares) do not move and the planet (white circle) lies at a different place in each frame. **(b)** The model of the speckles, here the median of the 40 frames, in which the planet is absent because it never stays at the same place. **(c)** The cube minus the model, where the planet is still lost in what remains of the speckles. **(d)** Every residual frame rotated back by the angle the sky has turned since the first exposure (in red), so that the planet lines up through the cube. **(e)** The mean of the 40 frames, in units of the brightness of the star, where the noise has averaged out and the planet is a faint point. **(f)** The final image divided by its noise, where the planet stands out as the brightest point.*
+***Figure 4.** Post-processing of a simulated ADI sequence. **(a)** Raw cube, with the planet (white circle) moving and the speckles (blue squares) fixed. **(b)** Speckle model. **(c)** Residuals. **(d)** Residuals rotated back. **(e)** Final processed frame. **(f)** S/N map.*
 
 Everything depends on the quality of the model. Classical algorithms such as the median, LOCI or PCA inevitably lose part of the planet, because the planet is inside the very data from which the model is built.
 
