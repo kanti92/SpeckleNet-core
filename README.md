@@ -48,9 +48,15 @@ The two strategies, ADI and SDI, can be used together. Every exposure of the seq
 
 One observation is therefore a short video at several wavelengths of a nearly static texture, in which a faint point of light follows a path known in advance, different from that of everything else. Each exposure is a square image a couple of hundred pixels wide, so the data form a tensor `(bands, frames, H, W)` accompanied by one angle per frame and one wavelength per band.
 
+## Image post-processing
+
+The observing strategies do not remove the speckles. They only make them behave differently from a planet across the images. The next step, and the last one, is the post-processing of the images, where algorithms exploit that difference to separate the planet from the noise. Most of these algorithms rely on what is known as PSF subtraction, or speckle subtraction (the PSF, or point spread function, is the image of the star that the instrument leaves on the detector, speckles included). They work in two steps. First they build, for every frame of the cube, a model of its speckle noise, and then they subtract that model from the frame. What is left of each frame, the residual, should contain the planet and little else. The residual frames are finally rotated back so that the sky is aligned in all of them, and combined into one image in which the planet adds up and the remaining noise averages out.
+
+Everything depends on the quality of the model. The classical algorithms build it from the sequence itself with linear algebra, a median over time or a projection onto the main components of the frames (principal component analysis). They inevitably lose part of the planet, because the planet is inside the very data from which the model is built.
+
 ### The task
 
-Estimate the texture in every frame and subtract it. Once the frames are rotated back so that the sky is aligned, and combined, whatever remains is the planet. The classical methods estimate the texture from the sequence itself with linear algebra, a median over time or a projection onto the main components of the frames (principal component analysis), and they inevitably lose part of the planet, because the planet is inside the data they fit. A model trained on thousands of sequences of other stars knows beforehand what speckle fields look like and does not need to fit this one.
+SpeckleNet addresses the first of the two steps, the model of the speckle noise in every frame, and leaves the rest of the procedure unchanged. Instead of building the model from the sequence under study, it trains a neural network on thousands of sequences of other stars. Such a network knows beforehand what speckle fields look like, and it does not need to fit the one that hides the planet.
 
 ### The idea
 
