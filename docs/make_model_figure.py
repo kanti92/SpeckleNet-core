@@ -1,7 +1,7 @@
 """Figure of the README: what the network receives and what it returns.
 
-The thumbnails are real, taken from the masked U-Net trained by ``notebooks/01_end_to_end_synthetic.ipynb`` (run it
-first, it writes ``notebooks/demo_run``) and from the synthetic sequence of ``make_inpainting_animation.py``. The
+The thumbnails are real, taken from the masked U-Net of ``make_inpainting_animation.py`` (``demo_run/run_mixed``,
+trained on the synthetic sequences of ``notebooks/01_end_to_end_synthetic.ipynb``) and from its synthetic sequence. The
 input of every network of the package follows the contract of ``models/base.py``: the bands with the hidden
 pixels replaced by a learned token, one mask channel per band, and the context channels of
 ``data/context.py``, the median and the spread of every pixel over the other frames of the sequence in which the
@@ -25,6 +25,7 @@ from specklenet_core import pipeline  # noqa: E402
 from specklenet_core.config import load_config  # noqa: E402
 from specklenet_core.data.io import write_npz  # noqa: E402
 from specklenet_core.inference.reduce import _context_channels  # noqa: E402
+from specklenet_core.masking import MaskSampler  # noqa: E402
 from specklenet_core.synthetic import make_synthetic_cube  # noqa: E402
 
 DOCS = Path(__file__).resolve().parent
@@ -42,14 +43,16 @@ def compute():
     os.chdir(NOTEBOOKS)
     root = Path("demo_run")
     WORK.mkdir(parents=True, exist_ok=True)
-    model, sampler, normalizer, run_cfg = pipeline.load_run(root / "run")
+    model, sampler, normalizer, run_cfg = pipeline.load_run(root / "run_mixed")
     path = WORK / "planet_bright.npz"
     write_npz(make_synthetic_cube(seed=SEED, companions=[PLANET], name="planet_bright", **SYN), path)
     adi = pipeline.prepare_cube(load_config(root / "config.json"), path, normalizer)[0]
     norm = normalizer.transform(adi)
     ctx = _context_channels(norm, pipeline._run_context(run_cfg))
     x = np.concatenate([norm.cube, ctx], axis=0)[:, FRAME]
-    mask = sampler.sample(1, model.n_bands, torch.Generator().manual_seed(3))[0]
+    independent = MaskSampler(sampler.size, shape="annulus", band_mode="independent", width_px=6, ratio=0.5,
+                              gap_px=4, r_in_px=sampler.r_in, r_out_px=sampler.r_out)
+    mask = independent.sample(1, model.n_bands, torch.Generator().manual_seed(3))[0]  # a different mask per channel
     with torch.no_grad():
         pred = model.predict_batch(torch.as_tensor(x[None], dtype=torch.float32), mask[None])[0].numpy()
     cy, cx = adi.center
@@ -114,11 +117,11 @@ def main():
     ctx = [(x[2 + c], cmap) for c in range(4)] + [(x[6], gmap, (0, 1.4))]
     Y0, TY = 0.2, 0.69  # bottom of the thumbnails, height of the titles
     cols = (0.035, 0.16, 0.285)
-    stack(cols[0], Y0, obs, tags=("H2", "H3"))
-    stack(cols[1], Y0, msk, tags=("H2", "H3"))
+    stack(cols[0], Y0, obs, tags=("ch 1", "ch 2"))
+    stack(cols[1], Y0, msk, tags=("ch 1", "ch 2"))
     stack(cols[2], Y0, ctx, dx=0.009, dy=0.028)
-    label(cols[0] + 0.048, TY, "Observation", "H2 and H3, hidden\npixels replaced by\na learned token")
-    label(cols[1] + 0.048, TY, "Mask", "what is hidden,\none channel\nper band")
+    label(cols[0] + 0.048, TY, "Observation", "two channels (H2, H3),\nhidden pixels replaced\nby a learned token")
+    label(cols[1] + 0.048, TY, "Mask", "what is hidden\nin each channel,\nhere different")
     label(cols[2] + 0.055, TY, "Sequence context", "median and spread\nover the frames where\nthe planet moved away")
     fig.text(0.21, 0.045, "Input, 9 channels", ha="center", fontsize=13, fontweight="bold", color=ACCENT)
     fig.add_artist(FancyBboxPatch((0.022, 0.13), 0.38, 0.72, boxstyle="round,pad=0.004,rounding_size=0.012",
@@ -150,8 +153,8 @@ def main():
     # -- output ----------------------------------------------------------------------------------------------
     ox = 0.69
     out = [(np.where(mask[c], pred[c], np.nan), cmap, lims[c]) for c in range(2)]
-    stack(ox, Y0, out, tags=("H2", "H3"))
-    label(ox + 0.048, TY, "Prediction", "the hidden pixels\nof H2 and H3")
+    stack(ox, Y0, out, tags=("ch 1", "ch 2"))
+    label(ox + 0.048, TY, "Prediction", "the hidden pixels\nof both channels")
 
     # -- loss ------------------------------------------------------------------------------------------------
     lx = 0.845

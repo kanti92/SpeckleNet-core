@@ -65,6 +65,7 @@ class MaskConfig:
     r_out_px: float = None
     layout: str = "cyclic"
     patch_px: int = 16
+    band_probs: dict = None
 
     def kwargs(self):
         return {k: v for k, v in asdict(self).items()}

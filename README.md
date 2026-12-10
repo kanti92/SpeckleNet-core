@@ -10,7 +10,7 @@ Self-supervised inpainting of the structured noise of telescope image sequences,
 
 ![A masked network predicts the hidden annuli of a frame, and the planet it cannot predict appears in the residuals](docs/figures/inpainting.gif)
 
-*SpeckleNet on one frame of a synthetic sequence, observed in two bands that stand for the H2 (top) and H3 (bottom) filters. Masks of different shapes hide parts of the frame **(a)**, and a U-Net trained on other sequences predicts the hidden pixels **(b)**, until every pixel has been predicted several times without being seen. The planet cannot be predicted from its surroundings, so it is absent from the prediction and remains in the residual, the frame minus the prediction **(c)**.*
+*SpeckleNet on one frame of a synthetic sequence with two channels, which stand for the H2 and H3 bands. Masks of many shapes hide parts of the frame **(a)**, the same region in both channels, different regions or complementary ones, and a U-Net trained on other sequences predicts the hidden pixels **(b)**, until every pixel has been predicted several times without being seen. The planet cannot be predicted from its surroundings, so it is absent from the prediction and remains in the residual, the frame minus the prediction **(c)**.*
 
 ## Summary
 
@@ -35,7 +35,7 @@ Two things make this harder than ordinary image inpainting. The planet is up to 
 
 ![The input channels of the network, the masked U-Net, its prediction of the hidden pixels and the loss](docs/figures/model_inputs.png)
 
-*What every network of the package receives and returns, drawn with the real channels of the synthetic example. The two bands with the hidden pixels replaced by a learned token, one mask channel per band and five context channels computed from the rest of the sequence go through the network, which predicts the hidden pixels. The loss is computed on those pixels only.*
+*What every network of the package receives and returns, drawn with the real channels of the synthetic example. The two image channels with the hidden pixels replaced by a learned token, one mask per channel and five context channels computed from the rest of the sequence go through the network, which predicts the hidden pixels. The loss is computed on those pixels only.*
 
 ## Why it is an interesting machine learning problem
 

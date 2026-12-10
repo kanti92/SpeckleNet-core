@@ -1,14 +1,21 @@
 """Animation at the top of the README: how SpeckleNet models the speckles of one frame, by inpainting.
 
-Everything in it comes from the package. The masked U-Net is the one trained by the notebook
-``notebooks/01_end_to_end_synthetic.ipynb``, which must have been executed first (it writes ``notebooks/demo_run``),
-on synthetic sequences without planets. It is applied here to a new synthetic sequence, generated with the
-same settings, in which a planet of contrast 1e-4 at 350 mas was injected. The planet is brighter than in the
-notebook so that it can be seen in the residual of a single frame. The two bands of the synthetic sequences, whose
-speckle fields differ by a 6 % change of scale, stand for the H2 and H3 filters. Nothing is drawn by hand.
+Everything in it comes from the package. The masked U-Net is trained on the synthetic sequences without planets
+of the notebook ``notebooks/01_end_to_end_synthetic.ipynb``, which must have been executed first (it writes
+``notebooks/demo_run``), with the configuration of the notebook in which the masks of the two channels are drawn
+the same, independently or in complementary regions with equal probability::
 
-The masks are drawn by ``MaskSampler``, with a shape that changes at every pass (annuli, arcs, wedges and square
-patches) and a size, number and hidden fraction drawn at random. At every pass the network predicts the hidden pixels from the
+    specklenet train --config demo_run/config_mixed.json    # from the notebook folder
+
+``config_mixed.json`` is the ``config.json`` of the notebook with ``mask.band_mode = "mixed"``,
+``mask.band_probs = {"shared": 1, "independent": 1, "complementary": 1}`` and ``run_dir = "demo_run/run_mixed"``. It is applied here to a new synthetic sequence, generated with the
+same settings, in which a planet of contrast 1e-4 at 350 mas was injected. The planet is brighter than in the
+notebook so that it can be seen in the residual of a single frame. The two channels of the synthetic sequences, whose
+speckle fields differ by a 6 % change of scale, stand for the H2 and H3 bands. Nothing is drawn by hand.
+
+The masks are drawn by ``MaskSampler``, with a shape that changes at every pass (annuli, arcs, wedges, square patches
+and unions of two of them), a size, number and hidden fraction drawn at random, and a relation between the two
+channels that also changes (the same region, independent regions, complementary regions). At every pass the network predicts the hidden pixels from the
 visible ones and from the context channels of the sequence, and the prediction of a pixel is the mean over the
 passes in which it was hidden. Of a few masks drawn at every pass, the one that hides the most pixels not predicted
 yet is kept, so that the whole field is covered early and the later passes refine the average.
@@ -43,30 +50,39 @@ OUT = DOCS / "figures" / "inpainting.gif"
 WORK = NOTEBOOKS / "demo_run" / "animation"
 SYN = dict(star_counts=1e8, speckle_level=0.03, modulation=0.3)  # the settings of the notebook
 PLANET = (350.0, 60.0, 1e-4)  # separation (mas), position angle (deg), contrast
-BANDS, FRAME, SEED = ("H2", "H3"), 0, 101  # the two synthetic bands, 6 % apart in wavelength like H2 and H3
-N_PASSES = 40  # passes drawn before the coverage is completed
+BANDS, FRAME, SEED = ("H2", "H3"), 0, 101  # the two synthetic channels, 6 % apart in wavelength like H2 and H3
+RUN = "run_mixed"
+N_PASSES = 80  # passes drawn before the coverage is completed
 CANDIDATES = 6  # draws per pass, the one that adds the most new pixels is kept
-SLOW = 4  # the first passes are shown in two steps, the mask and then the prediction
+SLOW = 3  # the first passes are shown in two steps, the mask and then the prediction
 HIDDEN, EDGE, EMPTY, MARK, STAR = "#8d96a3", "#7fe3ff", "#eef0f3", "#7fe3ff", "#ffd84a"
-SLOW_MS, FAST_MS, END_MS, HOLD_MS = 700, 140, 900, 4200
+SLOW_MS, FAST_MS, END_MS, HOLD_MS = 800, 150, 900, 4500
 
 
-def draw_mask(kind, size, r_in, r_out, g):
-    """One mask of ``kind`` with its size, number and fraction drawn at random, from ``MaskSampler``."""
+SHAPES = ("annuli", "arcs", "wedges", "patches", "annuli + wedges", "arcs + patches")
+MODES = {"shared": "same mask in both channels", "independent": "a different mask in each channel",
+         "complementary": "complementary masks"}
+
+
+def draw_mask(kind, mode, size, r_in, r_out, g):
+    """One mask ``(channels, H, W)`` of ``kind`` and band ``mode``, with its size, number and fraction drawn at
+    random, from ``MaskSampler``; a union of two kinds is the union of one mask of each."""
+    if " + " in kind:
+        a, b = kind.split(" + ")
+        return draw_mask(a, mode, size, r_in, r_out, g) | draw_mask(b, mode, size, r_in, r_out, g)
     u = lambda a, b: float(a + (b - a) * torch.rand(1, generator=g))  # noqa: E731
-    common = dict(r_in_px=r_in, r_out_px=r_out)
+    n = lambda a, b: int(torch.randint(a, b + 1, (1,), generator=g))  # noqa: E731
+    common = dict(band_mode=mode, r_in_px=r_in, r_out_px=r_out)
     if kind == "annuli":
-        s = MaskSampler(size, shape="annulus", width_px=u(4, 10), ratio=u(0.08, 0.16), gap_px=4, **common)
+        s = MaskSampler(size, shape="annulus", width_px=u(3, 10), ratio=u(0.08, 0.18), gap_px=4, **common)
     elif kind == "arcs":
-        s = MaskSampler(size, shape="arc", width_px=u(4, 9), ratio=u(0.25, 0.4), gap_px=2, arc=u(0.12, 0.3),
-                        n_arcs=int(torch.randint(1, 4, (1,), generator=g)), **common)
+        s = MaskSampler(size, shape="arc", width_px=u(3, 9), ratio=u(0.25, 0.45), gap_px=2, arc=u(0.08, 0.22),
+                        n_arcs=n(1, 2), **common)
     elif kind == "wedges":
-        s = MaskSampler(size, shape="wedge", arc=u(0.03, 0.07), n_arcs=int(torch.randint(1, 4, (1,), generator=g)),
-                        **common)
+        s = MaskSampler(size, shape="wedge", arc=u(0.025, 0.07), n_arcs=n(1, 4), **common)
     else:
-        s = MaskSampler(size, shape="grid", patch_px=int(torch.randint(6, 15, (1,), generator=g)),
-                        ratio=u(0.06, 0.12), **common)
-    return s.sample(1, 2, g)[0].numpy()  # (bands, H, W), the same region in both bands as in the training
+        s = MaskSampler(size, shape="grid", patch_px=n(5, 16), ratio=u(0.05, 0.12), **common)
+    return s.sample(1, 2, g)[0].numpy()
 
 
 def compute():
@@ -74,7 +90,7 @@ def compute():
     os.chdir(NOTEBOOKS)  # the paths of the run are relative to the notebook folder
     root = Path("demo_run")
     WORK.mkdir(parents=True, exist_ok=True)
-    model, sampler, normalizer, run_cfg = pipeline.load_run(root / "run")
+    model, sampler, normalizer, run_cfg = pipeline.load_run(root / RUN)
     path = WORK / "planet_bright.npz"
     write_npz(make_synthetic_cube(seed=SEED, companions=[PLANET], name="planet_bright", **SYN), path)
     adi = pipeline.prepare_cube(load_config(root / "config.json"), path, normalizer)[0]
@@ -83,18 +99,19 @@ def compute():
     x = np.concatenate([norm.cube, ctx], axis=0)
     valid = sampler.valid.numpy()
 
-    kinds = ("annuli", "arcs", "wedges", "patches")
     g = torch.Generator().manual_seed(0)
-    masks, names, covered = [], [], np.zeros_like(valid)
-    while len(masks) < N_PASSES or not covered[valid].all():
-        name = kinds[len(masks) % len(kinds)]
-        # of a few draws of this shape, the one that hides the most pixels never predicted so far
-        draws = [draw_mask(name, adi.size, sampler.r_in, sampler.r_out, g) & valid for _ in range(CANDIDATES)]
-        m = max(draws, key=lambda c: (c[0] & ~covered).sum())
-        if len(masks) >= N_PASSES and not (m[0] & ~covered).any():  # completing the coverage
+    modes = list(MODES)
+    masks, names, covered = [], [], np.zeros((2,) + valid.shape, bool)
+    while len(masks) < N_PASSES or not covered[:, valid].all():
+        k = len(masks)
+        kind, mode = SHAPES[k % len(SHAPES)], modes[(k + k // len(SHAPES)) % len(modes)]  # every pairing occurs
+        # of a few draws of this shape and mode, the one that hides the most pixels never predicted so far
+        draws = [draw_mask(kind, mode, adi.size, sampler.r_in, sampler.r_out, g) & valid for _ in range(CANDIDATES)]
+        m = max(draws, key=lambda c: (c & ~covered).sum())
+        if len(masks) >= N_PASSES and not (m & ~covered).any():  # completing the coverage
             continue
-        masks.append(m), names.append(name)
-        covered |= m[0]
+        masks.append(m), names.append(f"{kind}, {MODES[mode]}")
+        covered |= m
         if len(masks) > 400:
             raise RuntimeError("the coverage could not be completed")
 
@@ -153,7 +170,7 @@ def main():
         mean, res, filled = states[k] if show_fill else (states[k - 1] if k > 0 else (None, None, None))
         fig = plt.figure(figsize=(12.0, 7.6), dpi=88)
         fig.patch.set_facecolor("white")
-        w, gap, left, h, bottoms = 0.26, 0.07, 0.055, 0.395, (0.5, 0.08)
+        w, gap, left, h, bottoms = 0.26, 0.07, 0.06, 0.385, (0.505, 0.1)
         titles = (("(a) Telescope observation of a star", "instrumental noise + hidden planet"),
                   ("(b) Deep neural network prediction", "only instrumental noise"), ("(c) Residual", ""))
         for c, bottom in enumerate(bottoms):
@@ -161,8 +178,10 @@ def main():
             for i, sym in enumerate(("\u2212", "=")):
                 fig.text(left + w + gap / 2 + i * (w + gap), bottom + h / 2, sym, ha="center", va="center",
                          fontsize=30, color="#444")
-            fig.text(left / 2, bottom + h / 2, BANDS[c], ha="center", va="center", rotation=90, fontsize=16,
-                     fontweight="bold", color="#333")
+            fig.text(left / 2 - 0.007, bottom + h / 2, f"Channel {c + 1}", ha="center", va="center", rotation=90,
+                     fontsize=14, fontweight="bold", color="#333")
+            fig.text(left / 2 + 0.013, bottom + h / 2, f"{BANDS[c]} band", ha="center", va="center", rotation=90,
+                     fontsize=11, color="#666")
 
             axes[0].imshow(np.where(disc, norm[c], np.nan)[sl], origin="lower", cmap=cmap, vmin=lo[c],
                            vmax=hi[c], interpolation="nearest")
@@ -204,13 +223,13 @@ def main():
         if end:
             note = "The planet cannot be predicted from its surroundings, so it remains in the residual."
         else:
-            cov = 100.0 * (states[k][2][0] & valid).sum() / valid.sum()
+            cov = 100.0 * (states[k][2] & valid).sum() / (2 * valid.sum())
             if cov < 100:
                 state = f"{cov:.0f} % of the pixels predicted"
             else:
-                state = f"every pixel predicted, {masks[: k + 1, 0].sum(0)[valid].mean():.1f} times on average"
-            note = f"Mask {k + 1} of {n}  \u00b7  {names[k]}  \u00b7  {state}"
-        fig.text(0.5, 0.028, note, ha="center", fontsize=12.5, color="#333")
+                state = f"every pixel predicted, {masks[: k + 1].sum(0)[:, valid].mean():.1f} times on average"
+            note = f"Mask {k + 1} of {n}  \u00b7  {names[k]}\n{state}"
+        fig.text(0.5, 0.012, note, ha="center", va="bottom", fontsize=12, color="#333", linespacing=1.5)
         fig.canvas.draw()
         im = Image.fromarray(np.asarray(fig.canvas.buffer_rgba())[..., :3].copy())
         plt.close(fig)
