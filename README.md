@@ -58,11 +58,19 @@ The algorithm first builds a model of the speckle noise (Figure 4b), and it buil
 
 ***Figure 4.** Post-processing of a simulated ADI sequence. **(a)** Raw cube, with the planet (white circle) moving and the speckles (blue squares) fixed. **(b)** Speckle model. **(c)** Residuals. **(d)** Residuals rotated back. **(e)** Final processed frame. **(f)** S/N map.*
 
-Everything depends on the quality of the model. Classical algorithms such as the median, LOCI or PCA inevitably lose part of the planet, because the planet is inside the very data from which the model is built.
+## Planet self-subtraction
+
+At this point you may wonder why the words *contains the planet* are highlighted in red above. The reason is that they are not entirely true.
+
+All the algorithms above share one feature, the model of the speckle noise is fitted to the cube itself (Figure 4a). That cube, however, contains not only the speckles but also the planet. A model fitted to it therefore inevitably reproduces part of the planet as well, and when this model is subtracted from each frame, that part of the planet is subtracted together with the speckles. The residual frames contain only what is left of the planet, which appears fainter than it really is in the final processed frame, or disappears altogether. This effect is known as **planet self-subtraction** ([Pueyo 2016](https://doi.org/10.3847/0004-637X/824/2/117)).
+
+The loss grows with the flexibility of the model, since the more faithfully a model reproduces the cube, the more of the planet it reproduces too. It is also largest close to the star, where the rotation of the sky moves the planet by only a few pixels from one frame to the next, so that the planet overlaps with itself across the cube and is easily absorbed into the model. There, more than 90 % of the light of a planet can be lost ([Gebhard et al. 2022](https://doi.org/10.1051/0004-6361/202142529), [Bonse et al. 2025](https://doi.org/10.3847/1538-3881/adab79)).
+
+Planet self-subtraction is therefore not a flaw of one particular algorithm but a consequence of fitting the model to the very data in which the planet is searched for. Avoiding it calls for a model of the speckle noise that is not fitted to the cube under study, and this is the starting point of SpeckleNet.
 
 ### The task
 
-SpeckleNet addresses the first of the two steps, the model of the speckle noise in every frame, and leaves the rest of the procedure unchanged. Instead of building the model from the sequence under study, it trains a neural network on thousands of sequences of other stars. Such a network knows beforehand what speckle fields look like, and it does not need to fit the one that hides the planet.
+SpeckleNet addresses the first step, the model of the speckle noise in every frame, and leaves the rest of the procedure unchanged. Instead of building the model from the sequence under study, it trains a neural network on thousands of sequences of other stars. Such a network knows beforehand what speckle fields look like, and it does not need to fit the one that hides the planet.
 
 ### The idea
 
