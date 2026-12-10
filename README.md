@@ -10,7 +10,7 @@ Self-supervised inpainting of the structured noise of telescope image sequences,
 
 ![A masked network predicts the hidden annuli of a frame, and the planet it cannot predict appears in the residuals](docs/figures/inpainting.gif)
 
-*SpeckleNet on one frame of a synthetic sequence. Masks of different shapes hide parts of the frame **(a)**, and a U-Net trained on other sequences predicts the hidden pixels **(b)**, until every pixel has been predicted several times without being seen. The planet cannot be predicted from its surroundings, so it is absent from the prediction and remains in the frame minus the prediction **(c)**.*
+*SpeckleNet on one frame of a synthetic sequence, observed in two bands that stand for the H2 (top) and H3 (bottom) filters. Masks of different shapes hide parts of the frame **(a)**, and a U-Net trained on other sequences predicts the hidden pixels **(b)**, until every pixel has been predicted several times without being seen. The planet cannot be predicted from its surroundings, so it is absent from the prediction and remains in the residual, the frame minus the prediction **(c)**.*
 
 ## Summary
 
