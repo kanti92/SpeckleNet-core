@@ -28,8 +28,8 @@ def gaussian_psf(size, fwhm):
 
 
 def make_synthetic_cube(n_frames=60, size=96, n_bands=2, fwhm=4.0, pixel_scale=12.25, total_rotation=40.0,
-                        companions=(), noise=1.0, evolve=0.02, n_blobs=400, halo=3.0, star_counts=1e5, seed=0,
-                        name="synthetic"):
+                        companions=(), noise=1.0, evolve=0.02, n_blobs=400, halo=3.0, star_counts=1e5,
+                        speckle_level=1.0, modulation=0.0, mod_cycles=1.0, seed=0, name="synthetic"):
     """Build a synthetic ADI cube.
 
     Parameters
@@ -52,6 +52,13 @@ def make_synthetic_cube(n_frames=60, size=96, n_bands=2, fwhm=4.0, pixel_scale=1
         Number of speckles and power-law index of the halo.
     star_counts : float
         Flux of the star in a 1-FWHM aperture, in detector counts; it sets the photon noise.
+    speckle_level : float
+        Scale of the speckle amplitudes and of the halo relative to the star (1 gives speckles of 1e-4 to 3e-3
+        of the star near the coronagraph, as behind a modest coronagraph; smaller values stand for a better one).
+    modulation, mod_cycles : float
+        Structured evolution on top of the random one: a low-order pattern that multiplies every speckle by
+        ``1 + modulation * cos(azimuth - phase(t))`` with the phase turning ``mod_cycles`` times over the
+        sequence (an aberration that drifts, the same for all the speckles). Zero by default.
     seed : int
 
     Returns
@@ -72,18 +79,21 @@ def make_synthetic_cube(n_frames=60, size=96, n_bands=2, fwhm=4.0, pixel_scale=1
     rho = rng.uniform(1.5 * fwhm, size / 2, n_blobs) ** 0.8 * (size / 2) ** 0.2
     phi = rng.uniform(0, 2 * np.pi, n_blobs)
     by, bx = cy + rho * np.sin(phi), cx + rho * np.cos(phi)
-    amp0 = 10 ** rng.uniform(-4.0, -2.5, n_blobs) * (rho / fwhm) ** (-1.0)
+    amp0 = 10 ** rng.uniform(-4.0, -2.5, n_blobs) * (rho / fwhm) ** (-1.0) * float(speckle_level)
 
     cube = np.zeros((n_bands, n_frames, size, size), np.float32)
     for c in range(n_bands):
         scale = 1 + 0.06 * c                                   # wavelength ratio between the bands
-        halo_map = 3e-3 * (r / fwhm) ** (-halo)
+        halo_map = 3e-3 * float(speckle_level) * (r / fwhm) ** (-halo)
         amp = amp0.copy()
         for t in range(n_frames):
-            amp = (1 - evolve) * amp + evolve * amp0 * rng.lognormal(0, 0.5, n_blobs)
+            # lognormal factor of mean 1, so that the amplitudes fluctuate about amp0 instead of drifting up
+            amp = (1 - evolve) * amp + evolve * amp0 * rng.lognormal(-0.125, 0.5, n_blobs)
+            phase = 2 * np.pi * mod_cycles * t / max(n_frames - 1, 1)
+            amp_t = amp * (1 + modulation * np.cos(phi - phase))
             field = np.zeros((size, size), np.float32)
             np.add.at(field, (np.clip(np.round(cy + (by - cy) * scale).astype(int), 0, size - 1),
-                              np.clip(np.round(cx + (bx - cx) * scale).astype(int), 0, size - 1)), amp)
+                              np.clip(np.round(cx + (bx - cx) * scale).astype(int), 0, size - 1)), amp_t)
             field = gaussian_filter(field, fwhm / 2.3548) * (2 * np.pi * (fwhm / 2.3548) ** 2)
             frame = (field + halo_map) * star_flux
             frame += rng.normal(0, 1, (size, size)) * np.sqrt(np.maximum(frame, 0) + 1) * noise

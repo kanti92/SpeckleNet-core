@@ -110,3 +110,47 @@ def plot_cube_summary(adi, path, n_frames=4):
     fig.savefig(path, dpi=130)
     plt.close(fig)
     return path
+
+
+def plot_showcase(adi, products, path, frame=0, companion=None, contrast=None, cmap="magma"):
+    """The figure of the README, first band only: raw frame and prediction on one common colour scale set by
+    the working annulus of the raw frame, residual on a diverging scale symmetric about zero, final image and
+    S/N map. Short titles, one line of caption, the companion marked with a dashed circle when given."""
+    pred, res, final, snr = products["pred"], products["residual"], products["final"], products["snr"]
+    r_in, r_out = products.get("r_in_px"), products.get("r_out_px")
+    cy, cx = adi.center
+    yy, xx = np.mgrid[: adi.size, : adi.size]
+    rr = np.hypot(yy - cy, xx - cx)
+    field = (rr >= (r_in or 0)) & (rr < (r_out or adi.size))
+    raw = adi.cube[0, frame]
+    lo, hi = np.percentile(raw[field], 0.5), np.percentile(raw[field], 99.8)
+    a = np.percentile(np.abs(res[0, frame][field]), 99.5)
+    panels = [("Raw frame", raw, dict(cmap=cmap, vmin=lo, vmax=hi), "frame"),
+              ("Prediction", pred[0, frame], dict(cmap=cmap, vmin=lo, vmax=hi), "frame"),
+              ("Residual", res[0, frame], dict(cmap="RdBu_r", vmin=-a, vmax=a), "frame"),
+              ("Final image", final[0], dict(cmap=cmap), "sky"),
+              ("S/N map", snr[0], dict(cmap=cmap), "sky")]
+    fig, axes = plt.subplots(1, 5, figsize=(16, 3.9))
+    for j, (ax, (name, img, kw, where)) in enumerate(zip(axes, panels)):
+        im = ax.imshow(img, origin="lower", interpolation="nearest", **kw)
+        ax.set_title(name, fontsize=13, pad=8)
+        ax.set_xticks([]), ax.set_yticks([])
+        for sp in ax.spines.values():
+            sp.set_visible(False)
+        cb = fig.colorbar(im, ax=ax, fraction=0.046, pad=0.03)
+        cb.outline.set_visible(False)
+        cb.ax.tick_params(labelsize=8, length=0)
+        if companion is not None:
+            sep_px = float(adi.mas_to_px(companion[0]))
+            th = np.deg2rad(float(companion[1]) - (float(adi.angles[frame]) if where == "frame" else 0.0))
+            ax.add_patch(plt.Circle((cx + sep_px * np.cos(th), cy + sep_px * np.sin(th)), 1.6 * float(adi.fwhm),
+                                    fill=False, lw=1.1, ls=(0, (3, 2)), color="w", alpha=0.9))
+    sub = [f"frame {frame + 1} of {adi.n_frames}", "raw and prediction on one colour scale",
+           f"final image = {adi.n_frames} residuals derotated and combined"]
+    if companion is not None:
+        sub.append(f"dashed circle = companion at {companion[0]:g} mas" + (f", contrast {contrast:.0e}" if contrast else ""))
+    fig.text(0.5, 0.02, "   ·   ".join(sub).replace("e-0", "e-"), ha="center", fontsize=9.5, color="0.35")
+    fig.tight_layout(rect=(0, 0.06, 1, 1))
+    fig.savefig(path, dpi=150, facecolor="white")
+    plt.close(fig)
+    return path

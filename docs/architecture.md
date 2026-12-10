@@ -77,10 +77,15 @@ Helpers: `n_bands`, `n_frames`, `size`, `center`, `mas_to_px`, `px_to_mas`, `wit
 ## synthetic
 
 `make_synthetic_cube(n_frames=60, size=96, n_bands=2, fwhm=4.0, pixel_scale=12.25, total_rotation=40.0,
-companions=(), noise=1.0, evolve=0.02, seed=0) -> ADICube`
+companions=(), noise=1.0, evolve=0.02, n_blobs=400, halo=3.0, star_counts=1e5, speckle_level=1.0, modulation=0.0,
+mod_cycles=1.0, seed=0) -> ADICube`
 
-A quasi-static speckle field (a sum of PSF-sized blobs whose amplitudes drift slowly from frame to frame by
-`evolve`), a radial halo that falls as a power law, photon noise, a Gaussian PSF of the given FWHM, and optional
+A quasi-static speckle field (a sum of PSF-sized blobs whose amplitudes fluctuate from frame to frame by
+`evolve` about their mean, with a drift-free lognormal factor, and optionally follow a low-order pattern that
+turns `mod_cycles` times over the sequence with amplitude `modulation`, the structured evolution a learned
+model can follow and a temporal median cannot), scaled with the halo by `speckle_level` relative to a star of
+`star_counts` counts in a 1-FWHM aperture (the defaults stand for a modest coronagraph and a faint star, the
+demo uses `speckle_level=0.03`, `star_counts=1e8`, `modulation=0.3`), a radial halo that falls as a power law, photon noise, a Gaussian PSF of the given FWHM, and optional
 companions `(sep_mas, pa_deg, contrast)` that rotate with the parallactic angle, injected with
 `vip_hci.fm.frame_inject_companion` so the injection convention is the same as in `evaluation`. The second band is
 the first one scaled in radius by the wavelength ratio plus independent noise. Angles span `total_rotation`

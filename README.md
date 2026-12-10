@@ -42,16 +42,16 @@ Every product is derotated with VIP about VIP's frame centre. The only other rot
 
 ![Reduction of a synthetic cube](docs/figures/synthetic_reduction.png)
 
-*Synthetic data.* From left to right, one raw frame of a synthetic sequence (Gaussian speckles that evolve slowly, a smooth halo, photon noise, the star blocked at the centre, 40 degrees of field rotation over 60 frames), the prediction of the speckle field for that frame by a masked U-Net trained for six minutes on a laptop CPU, the residual of that frame, the final image once the 60 residuals are derotated and median-combined, and its signal-to-noise map. The dashed circle marks a fake companion at 350 mas with a contrast of 1.5 × 10⁻³, invisible in the raw frame and absent from the prediction because the network cannot reproduce it from its surroundings. It was never shown to the network and is not in the training sequences. The figure is produced by the notebook below; nothing in this repository comes from telescope data.
+*Synthetic data.* One raw frame of a synthetic sequence, the prediction of the speckle field for that frame by a masked U-Net, the residual of that frame, the final image once the 60 residuals are derotated and combined, and its signal-to-noise map. The dashed circle marks a fake companion at 350 mas with a contrast of 10⁻⁵, a hundred times fainter than the speckles around it. It is not in the prediction because the network cannot reproduce it from its surroundings, and it was never in the training sequences. The generator stands for a good coronagraph with a speckle field that drifts over the sequence; the figure comes from the notebook below and nothing in this repository comes from telescope data.
 
 ## Usage
 
-Install the package and run the whole chain on synthetic data in a few minutes on a CPU, without any telescope data.
+Install the package and run the whole chain on synthetic data in a few minutes on a CPU, without any telescope data. The generator flags set the star's brightness, the strength of the speckles relative to it and the structured drift of the speckle field over the sequence.
 
 ```bash
 pip install -e .[dev]
-specklenet synthetic --out cubes/train00.npz --seed 0        # repeat with a few seeds
-specklenet synthetic --out cubes/planet.npz --seed 101 --companion 350,60,1.5e-3
+specklenet synthetic --out cubes/train00.npz --seed 0 --star-counts 1e8 --speckle-level 0.03 --modulation 0.3   # repeat with a few seeds
+specklenet synthetic --out cubes/planet.npz  --seed 101 --star-counts 1e8 --speckle-level 0.03 --modulation 0.3 --companion 350,60,1e-5
 specklenet build    --config configs/build.json                  # clean, normalise, context channels, HDF5
 specklenet train    --config configs/train.json                  # masked U-Net + temporal-variance loss
 specklenet predict  --config configs/predict.json --cube cubes/planet.npz   # residual, final image, S/N map

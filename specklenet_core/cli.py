@@ -29,6 +29,7 @@ def cmd_synthetic(args):
     from .synthetic import make_synthetic_cube
     companions = [tuple(float(v) for v in c.split(",")) for c in args.companion] if args.companion else []
     adi = make_synthetic_cube(n_frames=args.frames, size=args.size, n_bands=args.bands, companions=companions,
+                              star_counts=args.star_counts, speckle_level=args.speckle_level, modulation=args.modulation,
                               seed=args.seed, name=Path(args.out).stem)
     write_npz(adi, args.out)
     log.info("wrote %s, %s", args.out, adi.cube.shape)
@@ -81,6 +82,9 @@ def build_parser():
     s.add_argument("--size", type=int, default=96)
     s.add_argument("--bands", type=int, default=2)
     s.add_argument("--companion", action="append", help="sep_mas,pa_deg,contrast (repeatable)")
+    s.add_argument("--star-counts", type=float, default=1e5, help="flux of the star in a 1-FWHM aperture (photon noise)")
+    s.add_argument("--speckle-level", type=float, default=1.0, help="speckles and halo relative to the star (1 = modest coronagraph)")
+    s.add_argument("--modulation", type=float, default=0.0, help="structured drift of the speckle field over the sequence")
     s.add_argument("--seed", type=int, default=0)
     s.set_defaults(func=cmd_synthetic)
 
