@@ -6,9 +6,9 @@
 [![tests](https://github.com/kanti92/SpeckleNet-core/actions/workflows/tests.yml/badge.svg)](https://github.com/kanti92/SpeckleNet-core/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-Self-supervised inpainting of the structured noise of telescope image sequences, so that what the network cannot predict is what was hidden in the noise. This is the reference implementation of the SpeckleNet method, the data pipeline, the masked networks, the training and test-time training loops, the inference and a minimal evaluation, written to run end to end on synthetic data. The method was presented at [In the Spirit of Lyot 6](https://www.youtube.com/watch?v=DTm-stt0hEs) (Caltech, February 2026) and at [On the shoulders of giants](https://indico.ict.inaf.it/event/3326/contributions/25209/) (Turin, March 2026).
+Self-supervised inpainting of the structured noise of telescope image sequences, so that what the network cannot predict is what was hidden in the noise. The method was presented at [In the Spirit of Lyot 6](https://www.youtube.com/watch?v=DTm-stt0hEs) (Caltech, February 2026) and at [On the shoulders of giants](https://indico.ict.inaf.it/event/3326/contributions/25209/) (Turin, March 2026).
 
-## At a glance
+## Summary
 
 - **Problem.** Finding planets a million times fainter than the structured noise around their star in sequences of telescope images.
 - **Approach.** Self-supervised masked inpainting. The network learns to reconstruct hidden parts of a frame from the rest of the sequence, so whatever it cannot predict, such as a planet, is left in the residual. No labels are needed.
