@@ -152,8 +152,9 @@ def main():
         mean, res, filled = states[k] if show_fill else (states[k - 1] if k > 0 else (None, None, None))
         fig = plt.figure(figsize=(12.0, 7.6), dpi=88)
         fig.patch.set_facecolor("white")
-        w, gap, left, h, bottoms = 0.26, 0.07, 0.055, 0.41, (0.515, 0.085)
-        titles = ("(a) Noise + planet", "(b) Network noise prediction", "(c) Residual")
+        w, gap, left, h, bottoms = 0.26, 0.07, 0.055, 0.395, (0.5, 0.08)
+        titles = (("(a) Telescope observation", "noise + planet"),
+                  ("(b) Noise model", "deep neural network prediction"), ("(c) Residual", ""))
         for c, bottom in enumerate(bottoms):
             axes = [fig.add_axes((left + i * (w + gap), bottom, w, h)) for i in range(3)]
             for i, sym in enumerate(("\u2212", "=")):
@@ -182,7 +183,10 @@ def main():
                 ax.set_xticks([]), ax.set_yticks([])
                 ax.set_xlim(-0.5, 2 * half + 0.5), ax.set_ylim(-0.5, 2 * half + 0.5)
                 if c == 0:
-                    ax.set_title(titles[i], fontsize=13, pad=7)
+                    x0 = left + i * (w + gap) + w / 2
+                    fig.text(x0, bottom + h + 0.058, titles[i][0], ha="center", fontsize=14.5, fontweight="bold",
+                             color="#222")
+                    fig.text(x0, bottom + h + 0.022, titles[i][1], ha="center", fontsize=12, color="#555")
                 for s in ax.spines.values():
                     s.set_visible(False)
                 solid = end and i == 2
