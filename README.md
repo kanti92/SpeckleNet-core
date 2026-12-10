@@ -8,6 +8,36 @@
 
 Self-supervised inpainting of the structured noise of telescope image sequences, so that what the network cannot predict is what was hidden in the noise. This is the reference implementation of the SpeckleNet method, the data pipeline, the masked networks, the training and test-time training loops, the inference and a minimal evaluation, written to run end to end on synthetic data. The research repository with the observing campaigns, the trained priors and the full evaluation will be released with the paper. The method was presented at [In the Spirit of Lyot 6](https://www.youtube.com/watch?v=DTm-stt0hEs) (Caltech, February 2026) and at [On the shoulders of giants](https://indico.ict.inaf.it/event/3326/contributions/25209/) (Turin, March 2026).
 
+## Contents
+
+The first part explains, from scratch, the problem that SpeckleNet addresses. Readers already familiar with high-contrast imaging can go straight to [What SpeckleNet proposes](#what-specklenet-proposes), and those who only want to run the code to [Usage](#usage).
+
+**Background**
+- [Direct imaging of exoplanets](#direct-imaging-of-exoplanets)
+- [The contrast problem](#the-contrast-problem)
+- [The data acquisition](#the-data-acquisition)
+- [Speckle noise, the main issue](#speckle-noise-the-main-issue)
+- [Observing strategies](#observing-strategies)
+- [Image post-processing](#image-post-processing)
+- [Planet self-subtraction](#planet-self-subtraction)
+
+**SpeckleNet**
+- [What SpeckleNet proposes](#what-specklenet-proposes)
+  - [The task](#the-task)
+  - [The idea](#the-idea)
+- [The method, stage by stage](#the-method-stage-by-stage)
+- [What it looks like](#what-it-looks-like)
+
+**Code**
+- [Usage](#usage)
+- [Repository layout](#repository-layout)
+- [Development](#development)
+
+**About**
+- [Related work](#related-work)
+- [Author](#author)
+- [License](#license)
+
 ## Direct imaging of exoplanets
 
 Most of the exoplanets known today (planets orbiting stars other than the Sun) have never been seen. They were found indirectly, through the effect they have on their star, a small periodic dimming when the planet passes in front of it, or a slight wobble as the planet pulls on it. Direct imaging is the technique that takes an actual picture of the planet, separating its light from that of the star. It is one of the hardest tasks of modern astronomy, and one of the most rewarding, because an image gives access to the light of the object itself, and with it to its atmosphere and its orbit. Only a few tens of planets have been imaged so far, most of them young giants, still hot from their formation and far from their star. Figure 1 shows two of the best-known examples, the four giant planets of the star HR 8799 and the planet Beta Pictoris b.
