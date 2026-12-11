@@ -81,6 +81,9 @@ DATA_PLAN = [(0, 0, False, 2500), (0, 0, False, 1500), (1, 0, False, 2300), (1, 
              (2, 0, False, 2300), (3, 0, False, 2600), (3, 0, False, 2600), (3, 6, False, 900), (3, 12, False, 900),
              (3, 18, False, 1200), (3, 18, True, 3500), (3, 18, True, 5000)]
 ARCHIVE_SIZE, N_SAMPLES = "several thousand observations from one instrument", "more than 500 000 training samples"
+# sizes of the real data, shown in the labels: the archive frames are 301 x 301 px, the band-H training
+# samples are cropped to 192 x 192 px (the pictures here are computed on a 128 px crop to stay fast)
+OBS_PX, INPUT_PX = 301, 192
 VAL_FRAC, N_ICONS = 0.1, 18  # the share of sequences kept for validation; icons drawn in the first section
 MODES = {"shared": "same mask in both channels", "independent": "a different mask in each channel",
          "complementary": "complementary masks"}
@@ -451,7 +454,7 @@ def main():
         # (a) one observation: a (C, T, H, W) cube, the front frame plays the sequence
         side, step, y, n_back, x0 = 1.3, 0.07, 11.45, 6, 0.4
         part_title(0.4, "A telescope observation", "a 4D cube (channels, time, height, width)",
-                   f"= (2, {T}, {FOV}, {FOV})")
+                   f"= (2, {T}, {OBS_PX}, {OBS_PX})")
         ts = [(t_front + 5 * d) % T for d in range(n_back)]
         front = stack(fig, x0, y, side, [seq2[0][t] for t in ts], *data_lohi[0], step)
         x_arrow = x0 + side + 0.06
@@ -515,20 +518,20 @@ def main():
         # (c) one sample, as the model sees it, on the last picture
         if not active or p == len(DATA_PLAN) - 1:
             xc = 8.3
-            part_title(xc, "The model input", "one frame and a summary of its observation",
-                       f"{t_input.shape[0]} × {FOV} × {FOV}  ·  {N_SAMPLES}")
-            groups = (("frame", (0, 1)), ("median, other frames", (2, 3)), ("spread, other frames", (4, 5)),
-                      ("frames used", (6,)))
+            part_title(xc, "The model input", f"one sample = {t_input.shape[0]} stacked images of {INPUT_PX} × {INPUT_PX} px",
+                       N_SAMPLES)
+            groups = (("1–2  frame to clean", (0, 1)), ("3–4  median of the others", (2, 3)),
+                      ("5–6  spread of the others", (4, 5)), ("7  share of frames used", (6,)))
             ts_, gap = 0.55, 0.05
-            places = ((xc, 12.1), (xc + 1.45, 12.1), (xc, 11.2), (xc + 1.45, 11.2))
+            places = ((xc, 12.1), (xc + 1.6, 12.1), (xc, 11.2), (xc + 1.6, 11.2))
             for (label, idx), (gx, gy) in zip(groups, places):
                 for k, ch in enumerate(idx):
                     ax = box(fig, gx + k * (ts_ + gap), gy, ts_, ts_)
                     a_, b_ = (0.0, 1.0) if ch == len(t_input) - 1 else in_lohi[ch]
                     show(ax, t_input[ch], a_, b_)
                     frame_axes_plain(ax)
-                fig.text((gx + (len(idx) * (ts_ + gap) - gap) / 2) / FIG_W, (gy + ts_ + 0.06) / FIG_H, label,
-                         ha="center", va="bottom", fontsize=8.3, color=P["sub"])
+                fig.text(gx / FIG_W, (gy + ts_ + 0.06) / FIG_H, label, ha="left", va="bottom", fontsize=8,
+                         color=P["sub"])
         if not active:
             fade(fig, 11.08, 14.42)
 
@@ -550,7 +553,7 @@ def main():
                     "It holds no labels, nobody knows where the planets are.")
         elif phase == "data" and p == len(DATA_PLAN) - 1:
             note = ("The observations are split into training, validation and test, whole observations in each.\n"
-                    "The model sees one frame at a time, with the median and spread of the other frames of its "
+                    "Each sample is one frame (2 channels) plus the median and spread of the other frames of the same "
                     "observation.")
         elif phase == "data":
             note = ("Each observation is a sequence of frames of one star in 2 wavelength channels, a 4D cube.\n"
