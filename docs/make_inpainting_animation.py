@@ -10,7 +10,9 @@ independently or in complementary regions. With ``--ttt`` it is then adapted to 
 (``training.adapt``, all parameters, up to 1200 steps, stopped by the loss on the held-out half of the frames), which
 the animation of the README uses.
 
-The network inpaints the first frame pass by pass, in both channels. At every pass a mask drawn by ``MaskSampler``
+An opening scene shows the input, a stack of frames, and plays the sequence of the first channel with a circle on the
+planet, which turns with the sky while the speckle noise stays tied to the telescope. Then the network inpaints
+the first frame pass by pass, in both channels. At every pass a mask drawn by ``MaskSampler``
 with the geometry of the training (annuli hiding half of the field at a random radial offset, the same annuli in both
 channels, independent ones or complementary ones) hides part of the frame, the network predicts the hidden pixels
 from the visible ones and from the context channels of the sequence, and the prediction of a pixel is the mean over
@@ -55,6 +57,7 @@ FOV, SEED, FRAME = 128, 0, 0
 N_PASSES, CANDIDATES, SLOW = 24, 6, 3  # passes, draws per pass, passes shown in two steps (mask, then prediction)
 HIDDEN, EDGE, EMPTY, RING, STAR, TEXT = "#8d96a3", "#7fe3ff", "#eef0f3", "#7fe3ff", "#ffd84a", "#222222"
 SLOW_MS, FAST_MS, END_MS, HOLD_MS = 800, 180, 900, 5000
+INTRO_FRAMES, INTRO_MS, INTRO_HOLD_MS = 14, 230, 3800
 MODES = {"shared": "same mask in both channels", "independent": "a different mask in each channel",
          "complementary": "complementary masks"}
 
@@ -168,14 +171,74 @@ def main():
         r = adi.mas_to_px(sep)
         planets.append((half + r * np.cos(th), half + r * np.sin(th), c))
 
+    def headline(fig):
+        fig.text(0.5, 0.955, "Self-supervised masked inpainting  ·  what the network cannot reconstruct is the signal",
+                 ha="center", va="center", fontsize=14, fontweight="bold", color=TEXT)
+
+    # the whole sequence of channel 1, for the opening scene
+    seq = normalizer.transform(adi).cube[0]
+    shown = np.linspace(0, seq.shape[0] - 1, INTRO_FRAMES).round().astype(int)
+
+    def show_frame(ax, t):
+        ax.imshow(np.where(disc, seq[t], np.nan)[sl], origin="lower", cmap=cmap, vmin=lo[0], vmax=hi[0],
+                  interpolation="nearest")
+        ax.set_xticks([]), ax.set_yticks([])
+        ax.set_facecolor("none")
+        ax.set_xlim(-0.5, 2 * half + 0.5), ax.set_ylim(-0.5, 2 * half + 0.5)
+        for sp in ax.spines.values():
+            sp.set_visible(False)
+
+    def intro(j, closing=False):
+        """Opening scene: the input is a sequence in which the speckles stay put and the planet turns."""
+        t = shown[j]
+        fig = plt.figure(figsize=(12.0, 8.3), dpi=88)
+        fig.patch.set_facecolor("white")
+        headline(fig)
+        # the input tensor, drawn as a stack of frames
+        side, aspect = 0.2, 12.0 / 8.3
+        for i, tt in enumerate(np.linspace(0, seq.shape[0] - 1, 7).round().astype(int)[::-1]):
+            ax = fig.add_axes((0.05 + 0.024 * (6 - i), 0.3 + 0.034 * (6 - i), side, side * aspect))
+            show_frame(ax, tt)
+            ax.add_patch(plt.Circle((half, half), r_out, fill=False, color="white", lw=2.2))
+        fig.text(0.19, 0.2, "Input  ·  a sequence of frames of one star\nT frames × 2 wavelength channels\n"
+                 "(like the colour channels of an image)", ha="center", va="top", fontsize=12, color="#333",
+                 linespacing=1.5)
+        # one frame after the other: the speckles stay, the planet turns with the sky
+        ax = fig.add_axes((0.5, 0.2, 0.4, 0.4 * aspect))
+        show_frame(ax, t)
+        ax.plot([half], [half], marker="*", ms=20, color=STAR, mec="#333", mew=0.8, zorder=5)
+        for sep, pa, _ in PLANETS:
+            th = np.radians(pa - adi.angles[t])
+            r = adi.mas_to_px(sep)
+            path = np.radians(pa - adi.angles[shown[: j + 1]])
+            ax.plot(half + r * np.cos(path), half + r * np.sin(path), color=RING, lw=1.4, ls=":")
+            x, y = half + r * np.cos(th), half + r * np.sin(th)
+            ax.add_patch(plt.Circle((x, y), ring, fill=False, color=RING, lw=2.0))
+            ax.text(x, y + ring + 1.5, "planet", color="white", ha="center", va="bottom", fontsize=12,
+                    fontweight="bold", path_effects=[withStroke(linewidth=2.6, foreground="#222")])
+        fig.text(0.7, 0.86, f"Frame {t + 1} of {seq.shape[0]}  ·  channel 1", ha="center", fontsize=12.5,
+                 fontweight="bold", color=TEXT)
+        fig.text(0.7, 0.83, "the speckle noise is tied to the telescope, the planet turns with the sky", ha="center",
+                 fontsize=11.5, color="#555")
+        note = ("The network learns what is fixed and correlated across frames and channels.\n"
+                "The planet is not, so it cannot be reconstructed and stays in the error."
+                if closing else "During the night the sky rotates, and the planet with it, while the speckle noise "
+                "stays tied to the telescope.\nThe planet is too faint to be seen, the circle shows where it is.")
+        fig.text(0.5, 0.03, note, ha="center", va="bottom", fontsize=12.5, color="#333", linespacing=1.5,
+                 fontweight="bold" if closing else "normal")
+        fig.canvas.draw()
+        im = Image.fromarray(np.asarray(fig.canvas.buffer_rgba())[..., :3].copy())
+        plt.close(fig)
+        return im
+
     def picture(k, show_fill, end=False):
         """Pass ``k`` with its mask; ``show_fill`` adds its prediction; ``end`` is the closing picture."""
         mean, res, filled = states[k] if show_fill else (states[k - 1] if k > 0 else (None, None, None))
         fig = plt.figure(figsize=(12.0, 8.3), dpi=88)
         fig.patch.set_facecolor("white")
         w, gap, left, h, bottoms = 0.26, 0.07, 0.06, 0.352, (0.462, 0.092)
-        titles = (("(a) Telescope observation of a star", "speckle noise + hidden planet"),
-                  ("(b) The network fills in the hidden parts", "only speckle noise"), ("(c) Residual", "planet revealed"))
+        titles = (("(a) Input frame, masked", "star + speckle noise + hidden planet"),
+                  ("(b) Reconstruction", "only speckle noise"), ("(c) Reconstruction error", "planet revealed"))
         for c, bottom in enumerate(bottoms):
             axes = [fig.add_axes((left + i * (w + gap), bottom, w, h)) for i in range(3)]
             for i, sym in enumerate(("−", "=")):
@@ -221,8 +284,7 @@ def main():
                     axes[2].add_patch(plt.Circle((x, y), ring, fill=False, color=RING, lw=2.0))
                     axes[2].text(x, y + ring + 1.5, "planet", color="white", ha="center", va="bottom", fontsize=12,
                                  fontweight="bold", path_effects=[withStroke(linewidth=2.6, foreground="#222")])
-        fig.text(0.5, 0.955, "Inpainting  ·  parts of the image are hidden (grey) and the network fills them in from "
-                 "what it can still see", ha="center", va="center", fontsize=13.5, color=TEXT)
+        headline(fig)
         if end:
             note = ("The planet cannot be predicted from its surroundings, so it remains in the residual.\n"
                     f"Circle: a fake planet {contrast_text(PLANETS[0][2])} times as bright as the star, injected at "
@@ -239,6 +301,10 @@ def main():
         return im
 
     frames, durations = [], []
+    for j in range(INTRO_FRAMES):
+        frames.append(intro(j)), durations.append(INTRO_MS)
+    frames.append(intro(INTRO_FRAMES - 1, closing=True)), durations.append(INTRO_HOLD_MS)
+    first = len(frames)
     for k in range(n):
         if k < SLOW:
             frames.append(picture(k, False)), durations.append(SLOW_MS)
@@ -249,7 +315,7 @@ def main():
     frames.append(picture(n - 1, True, end=True)), durations.append(HOLD_MS)
 
     sheet = Image.new("RGB", (frames[0].width, 3 * frames[0].height))
-    for i, f in enumerate((frames[1], frames[len(frames) // 2], frames[-1])):
+    for i, f in enumerate((frames[first - 1], frames[first + 1], frames[-1])):
         sheet.paste(f, (0, i * f.height))
     palette = sheet.quantize(colors=223, method=Image.Quantize.MEDIANCUT)
     greys = [int(v) for v in np.linspace(0, 255, 32) for _ in range(3)]  # the text and the white background
