@@ -174,8 +174,8 @@ def main():
         fig = plt.figure(figsize=(12.0, 7.6), dpi=88)
         fig.patch.set_facecolor("white")
         w, gap, left, h, bottoms = 0.26, 0.07, 0.06, 0.385, (0.505, 0.1)
-        titles = (("(a) Telescope observation of a star", "speckles + a hidden planet"),
-                  ("(b) Neural network prediction", "only the speckles"), ("(c) Residual", "observation − prediction"))
+        titles = (("(a) Telescope observation of a star", "speckle noise + hidden planet"),
+                  ("(b) Neural network prediction", "only speckle noise"), ("(c) Residual", "planet revealed"))
         for c, bottom in enumerate(bottoms):
             axes = [fig.add_axes((left + i * (w + gap), bottom, w, h)) for i in range(3)]
             for i, sym in enumerate(("−", "=")):
