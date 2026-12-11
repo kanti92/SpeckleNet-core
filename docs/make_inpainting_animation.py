@@ -2,7 +2,7 @@
 
 The sequence is a SPHERE-IRDIS observation in the H2 and H3 bands from the ESO archive (160 frames, 82 degrees of
 field rotation, taken without the waffle spots that mark the star), reduced by the SPHERE Data Center, cropped to
-128 px and cleaned with ``Cleaner``. A fake planet with a contrast of 3e-4 at 430 mas is injected in it with
+128 px and cleaned with ``Cleaner``. A fake planet with a contrast of 1e-4 at 430 mas is injected in it with
 ``evaluation.inject``, bright enough to stand out in the residual of a single frame. The masked U-Net is a prior
 trained with ``specklenet train`` on four other SPHERE sequences (three for training, one for validation) that are not
 distributed with this repository, on the Mac GPU in ten minutes, with annular masks drawn the same in both channels,
@@ -49,7 +49,7 @@ from specklenet_core.training.trainer import sampler_kwargs  # noqa: E402
 DOCS = Path(__file__).resolve().parent
 OUT = DOCS / "figures" / "inpainting.gif"
 # separation (mas), position angle (deg), contrast
-PLANETS = [(430, 120, 3e-4)]
+PLANETS = [(430, 120, 1e-4)]
 BANDS = ("H2", "H3")
 FOV, SEED, FRAME = 128, 0, 0
 N_PASSES, CANDIDATES, SLOW = 24, 6, 3  # passes, draws per pass, passes shown in two steps (mask, then prediction)
@@ -57,6 +57,14 @@ HIDDEN, EDGE, EMPTY, RING, STAR, TEXT = "#8d96a3", "#7fe3ff", "#eef0f3", "#7fe3f
 SLOW_MS, FAST_MS, END_MS, HOLD_MS = 800, 180, 900, 5000
 MODES = {"shared": "same mask in both channels", "independent": "a different mask in each channel",
          "complementary": "complementary masks"}
+
+
+def contrast_text(c):
+    """``1e-4`` as ``10⁻⁴`` and ``3e-4`` as ``3 × 10⁻⁴``."""
+    exp = int(np.floor(np.log10(c)))
+    mant = c / 10.0 ** exp
+    power = "10" + str(exp).translate(str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹"))
+    return power if abs(mant - 1) < 1e-6 else f"{mant:g} × {power}"
 
 
 def draw_mask(mode, sampler, g):
@@ -213,7 +221,8 @@ def main():
                                  fontweight="bold", path_effects=[withStroke(linewidth=2.6, foreground="#222")])
         if end:
             note = ("The planet cannot be predicted from its surroundings, so it remains in the residual.\n"
-                    "Circle: a fake planet 3 × 10⁻⁴ times as bright as the star, injected at 0.43″.")
+                    f"Circle: a fake planet {contrast_text(PLANETS[0][2])} times as bright as the star, injected at "
+                    f"{PLANETS[0][0] / 1000:.2f}″.")
         else:
             cov = 100.0 * (states[k][2] & valid).sum() / (2 * valid.sum())
             state = (f"{cov:.0f} % of the pixels predicted" if cov < 100 else
