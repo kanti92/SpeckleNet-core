@@ -13,6 +13,13 @@ SpeckleNet is a deep-learning pipeline to detect exoplanet signals in telescope 
   <img alt="A telescope observation is a sequence of frames in which the star sits at the centre, surrounded by speckle noise that can hide a planet; the archive holds several thousand such observations from one telescope, split into training, validation and test, and each of the more than 500 000 training samples is one frame with the median and spread of the other frames of its observation" src="docs/figures/dataset.gif">
 </picture>
 
+With this training set, SpeckleNet trains deep-learning models through self-supervised masked inpainting. Random masks hide parts of a frame and the model learns to reconstruct the hidden pixels from the visible ones and from the rest of the observation. The hidden pixels are known, so the training needs no labels. The pipeline includes twelve architectures behind the same interface, from convolutional networks (U-Nets with temporal attention, a ConvLSTM, a 3-D U-Net, a dilated ResNet) to vision transformers (masked autoencoders and VideoMAE), so that all of them can be trained and compared on the same task. The following animation shows the training of a U-Net, from random weights to the end of the training. This U-Net was trained on only four observations, on a laptop.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/training_dark.gif">
+  <img alt="Random annular masks hide parts of a training frame, and the output of a U-Net for the hidden pixels goes from noise at random weights to a close match of the truth after 300 epochs, while the training and validation losses fall" src="docs/figures/training.gif">
+</picture>
+
 The idea of SpeckleNet was presented at the [In the Spirit of Lyot 6 conference](https://www.youtube.com/watch?v=DTm-stt0hEs) (Caltech, USA, February 2026) and at the [On the shoulders of giants conference](https://indico.ict.inaf.it/event/3326/contributions/25209/) (Turin, Italy, March 2026). However, it is not published yet, which is why this repository contains the code of the whole pipeline but not the scientific results, the observations, the preprocessed dataset or the trained models, which will be released together with the paper.
 
 The following animation summarizes the end-to-end process of SpeckleNet, from the training of the network to the detection of a planet in a new sequence. Nevertheless, for a more detailed explanation of the problem and exoplanet direct imaging in general, see [docs/background.md](docs/background.md).

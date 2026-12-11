@@ -60,7 +60,7 @@ OUT = DOCS / "figures" / "inpainting.gif"
 PLANETS = [(430, 120, 1e-4)]
 BANDS, WAVELENGTHS = ("H2", "H3"), (1.59, 1.67)  # micron
 FIG_W, FIG_H, DPI = 12.0, 14.9, 80  # inches
-CROP = {"dataset": (14.5, 10.95), "model": (11.62, 0.0)}  # the rows of the figure kept by each part, in inches
+CROP = {"dataset": (14.5, 10.95), "training": (11.08, 7.27), "model": (11.62, 0.0)}  # the rows of the figure kept by each part, in inches
 FOV, SEED, FRAME = 128, 0, 0
 N_PASSES, CANDIDATES, SLOW = 24, 6, 3  # passes, draws per pass, passes shown in two steps (mask, then prediction)
 EDGE, RING, STAR = "#7fe3ff", "#7fe3ff", "#ffd84a"
@@ -226,7 +226,7 @@ def main():
     ap.add_argument("--out", default=str(OUT))
     ap.add_argument("--theme", choices=sorted(THEMES), default="light")
     ap.add_argument("--part", choices=sorted(CROP), default="model",
-                    help="dataset: the first section alone; model: training and inference")
+                    help="dataset or training: that section alone; model: training and inference")
     ap.add_argument("--cache", default=None, help="where the adapted network and the sequence are kept")
     args = ap.parse_args()
     P.update(THEMES[args.theme])
@@ -328,7 +328,7 @@ def main():
 
     def training_section(fig, j, active):
         """Section 1: a frame of a training sequence, its hidden pixels predicted at epoch ``epochs[j]``."""
-        header(fig, 10.85, "2", "Training", "on other sequences, the hidden pixels are known, so no labels are "
+        header(fig, 10.85, "2", "Training", "on the training set, the hidden pixels are known, so no labels are "
                "needed", active)
         side, y = 2.05, 7.8
         xs = (0.55, 3.35, 6.15)
@@ -575,6 +575,9 @@ def main():
         if args.part == "dataset":
             card(fig, 11.08, 14.42)
             dataset_section(fig, p, True)
+        elif args.part == "training":
+            card(fig, 7.33, 11.02)
+            training_section(fig, j, True)
         else:
             fig.text(0.5, 11.32 / FIG_H, "Self-supervised masked inpainting  ·  what the network cannot reconstruct "
                      "is the signal", ha="center", va="center", fontsize=14.5, fontweight="bold", color=P["text"])
@@ -597,7 +600,7 @@ def main():
                      f"every pixel predicted, {masks[: k + 1].sum(0)[:, valid].mean():.1f} times on average")
             note = f"Pass {k + 1} of {n}  ·  {names[k]}\n{state}"
         note_y = 10.38 if args.part == "dataset" else 0.08
-        if note:
+        if note and args.part == "model":
             fig.text(0.5, note_y / FIG_H, note, ha="center", va="bottom", fontsize=11.5, color=P["text2"],
                      linespacing=1.45)
         fig.canvas.draw()
@@ -614,6 +617,7 @@ def main():
         for j in range(len(epochs)):
             frames.append(picture("train", j=j)), durations.append(TRAIN_MS)
         durations[0], durations[-1] = TRAIN_START_MS, TRAIN_HOLD_MS
+    if args.part == "model":
         for k in range(n):
             if k < SLOW:
                 frames.append(picture("infer", k=k)), durations.append(SLOW_MS)
