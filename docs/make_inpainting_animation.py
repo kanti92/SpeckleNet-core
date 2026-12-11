@@ -192,7 +192,7 @@ def gallery_views(folder, n, normalizer, cache=None):
 
 def training_views(train_run, train_cube, sampler, normalizer, run_cfg):
     """A frame of a training sequence, the whole input of that sample and its index, one mask, the prediction of
-    every snapshot of the training and the history."""
+    every snapshot of the training, the history and the whole normalised sequence."""
     snaps = sorted(Path(train_run).glob("snap_*.pt"))
     adi = Cleaner(fov_size=FOV, bad_frames=True, bad_pixels=True).run(load_cube(train_cube))
     norm = normalizer.transform(adi)
@@ -208,7 +208,7 @@ def training_views(train_run, train_cube, sampler, normalizer, run_cfg):
             preds.append(model.predict_batch(xb, mb)[0].float().numpy())
         epochs.append(int(path.stem.split("_")[1]))
     history = json.loads((Path(train_run) / "history.json").read_text())
-    return norm.cube[:, t], x[:, t], t, mask, epochs, preds, history
+    return norm.cube[:, t], x[:, t], t, mask, epochs, preds, history, norm.cube
 
 
 def main():
@@ -237,7 +237,7 @@ def main():
     data = dataset_views(args.train_data, normalizer)
     gallery = gallery_views(args.gallery, N_ICONS, normalizer, args.gallery_cache)
     train_cube = args.train_cube or next(c for kind, _, c in data if kind == "train")
-    t_frame, t_input, t_index, t_mask, epochs, t_preds, history = training_views(args.train_run, train_cube, sampler, normalizer,
+    t_frame, t_input, t_index, t_mask, epochs, t_preds, history, t_cube = training_views(args.train_run, train_cube, sampler, normalizer,
                                                                run_cfg)
 
     # running mean of the prediction over the passes in which each pixel was hidden, and its residual
@@ -515,23 +515,49 @@ def main():
             fig.text((xb + cols * pitch_x - 0.05) / FIG_W, (12.45 - 2 * pitch_y + 0.2) / FIG_H, "…", ha="left",
                      va="center", fontsize=14, color=P["sub"])
 
-        # (c) one sample, as the model sees it, on the last picture
+        # (c) one sample, as the model sees it, on the last picture: the observation over time on top, the
+        # 7 channels of the sample below (the frame, and the median and spread of the other frames over time)
         if not active or p == len(DATA_PLAN) - 1:
             xc = 8.3
-            part_title(xc, "The model input", f"one sample = {t_input.shape[0]} stacked images of {INPUT_PX} × {INPUT_PX} px",
-                       N_SAMPLES)
-            groups = (("1–2  frame to clean", (0, 1)), ("3–4  median of the others", (2, 3)),
-                      ("5–6  spread of the others", (4, 5)), ("7  share of frames used", (6,)))
-            ts_, gap = 0.55, 0.05
-            places = ((xc, 12.1), (xc + 1.6, 12.1), (xc, 11.2), (xc + 1.6, 11.2))
-            for (label, idx), (gx, gy) in zip(groups, places):
+            part_title(xc, "The model input", f"one sample = {t_input.shape[0]} stacked images of {INPUT_PX} × "
+                       f"{INPUT_PX} px", N_SAMPLES)
+            Tt, n_strip, s_strip, pitch = t_cube.shape[1], 7, 0.38, 0.46
+            ts = np.linspace(0, Tt - 1, n_strip).round().astype(int)
+            ts[n_strip // 2] = t_index
+            y_strip = 12.55
+            fig.text(xc / FIG_W, (y_strip + s_strip + 0.07) / FIG_H, "the same observation over time", ha="left",
+                     va="bottom", fontsize=8, color=P["sub"])
+            for k, tk in enumerate(ts):
+                ax = box(fig, xc + k * pitch, y_strip, s_strip, s_strip)
+                show(ax, t_cube[0, tk], *in_lohi[0])
+                if k == n_strip // 2:
+                    ax.add_patch(plt.Circle((half, half), r_out - 1, fill=False, color=P["accent_text"], lw=2.0))
+                frame_axes_plain(ax)
+            x_end = xc + (n_strip - 1) * pitch + s_strip
+            fig.add_artist(FancyArrowPatch((xc / FIG_W, (y_strip - 0.07) / FIG_H), (x_end / FIG_W,
+                                           (y_strip - 0.07) / FIG_H), transform=fig.transFigure, arrowstyle="-|>",
+                                           mutation_scale=9, color=P["sub"], lw=0.9))
+            fig.text((x_end + 0.05) / FIG_W, (y_strip - 0.07) / FIG_H, "time", ha="left", va="center", fontsize=8,
+                     color=P["sub"])
+            groups = (("1–2  frame", (0, 1)), ("3–4  median", (2, 3)), ("5–6  spread", (4, 5)), ("7  share", (6,)))
+            ts_, gap, y_row = 0.4, 0.04, 11.3
+            gxs = (xc, xc + 0.98, xc + 1.96, xc + 2.94)
+            for (label, idx), gx in zip(groups, gxs):
                 for k, ch in enumerate(idx):
-                    ax = box(fig, gx + k * (ts_ + gap), gy, ts_, ts_)
+                    ax = box(fig, gx + k * (ts_ + gap), y_row, ts_, ts_)
                     a_, b_ = (0.0, 1.0) if ch == len(t_input) - 1 else in_lohi[ch]
                     show(ax, t_input[ch], a_, b_)
                     frame_axes_plain(ax)
-                fig.text(gx / FIG_W, (gy + ts_ + 0.06) / FIG_H, label, ha="left", va="bottom", fontsize=8,
+                fig.text(gx / FIG_W, (y_row + ts_ + 0.05) / FIG_H, label, ha="left", va="bottom", fontsize=8,
                          color=P["sub"])
+            # the frame comes from the highlighted picture, the statistics from all the others
+            x_mid = xc + (n_strip // 2) * pitch + s_strip / 2
+            for gx, colour in ((gxs[0] + 0.42, P["accent_text"]), (gxs[1] + 0.42, P["sub"]),
+                               (gxs[2] + 0.42, P["sub"])):
+                x_from = x_mid if colour == P["accent_text"] else gx
+                fig.add_artist(FancyArrowPatch((x_from / FIG_W, (y_strip - 0.16) / FIG_H),
+                                               (gx / FIG_W, (y_row + ts_ + 0.2) / FIG_H), transform=fig.transFigure,
+                                               arrowstyle="-|>", mutation_scale=9, color=colour, lw=0.9))
         if not active:
             fade(fig, 11.08, 14.42)
 
@@ -553,8 +579,8 @@ def main():
                     "It holds no labels, nobody knows where the planets are.")
         elif phase == "data" and p == len(DATA_PLAN) - 1:
             note = ("The observations are split into training, validation and test, whole observations in each.\n"
-                    "Each sample is one frame (2 channels) plus the median and spread of the other frames of the same "
-                    "observation.")
+                    "Each sample is one frame plus the median and spread over time of the frames where a planet would "
+                    "have moved (7 = their share).")
         elif phase == "data":
             note = ("Each observation is a sequence of frames of one star in 2 wavelength channels, a 4D cube.\n"
                     "The observations are split into training, validation and test, whole observations in each.")
