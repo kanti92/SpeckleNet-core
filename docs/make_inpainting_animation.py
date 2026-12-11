@@ -25,7 +25,7 @@ predicted yet is kept, so that the whole field is covered early and the later pa
 picture marks the injected planet in the residual of the frame.
 
     PYTORCH_ENABLE_MPS_FALLBACK=1 python docs/make_inpainting_animation.py --cube SPHERE_FOLDER --run RUN_DIR --ttt \\
-        --device mps --cache adapted.npz --train-run SNAPSHOT_RUN_DIR --train-cube TRAINING_SEQUENCE
+        --device mps --cache adapted.npz --train-run SNAPSHOT_RUN_DIR --train-data DATASET_H5
 """
 
 import argparse
@@ -44,7 +44,7 @@ from PIL import Image  # noqa: E402
 from scipy.spatial import cKDTree  # noqa: E402
 
 from specklenet_core import pipeline  # noqa: E402
-from specklenet_core.data.build import load_cube  # noqa: E402
+from specklenet_core.data.build import load_cube, read_meta  # noqa: E402
 from specklenet_core.data.clean import Cleaner  # noqa: E402
 from specklenet_core.data.io import read_npz, write_npz  # noqa: E402
 from specklenet_core.evaluation import inject  # noqa: E402
@@ -58,12 +58,13 @@ OUT = DOCS / "figures" / "inpainting.gif"
 # separation (mas), position angle (deg), contrast
 PLANETS = [(430, 120, 1e-4)]
 BANDS, WAVELENGTHS = ("H2", "H3"), (1.59, 1.67)  # micron
-FIG_W, FIG_H = 12.0, 11.6  # inches
+FIG_W, FIG_H = 12.0, 14.9  # inches
 FOV, SEED, FRAME = 128, 0, 0
 N_PASSES, CANDIDATES, SLOW = 24, 6, 3  # passes, draws per pass, passes shown in two steps (mask, then prediction)
 HIDDEN, EDGE, EMPTY, RING, STAR, TEXT = "#8d96a3", "#7fe3ff", "#eef0f3", "#7fe3ff", "#ffd84a", "#222222"
 SLOW_MS, FAST_MS, END_MS, HOLD_MS = 1500, 350, 1500, 8000
-TRAIN_START_MS, TRAIN_MS, TRAIN_HOLD_MS = 4000, 1100, 4500
+TRAIN_START_MS, TRAIN_MS, TRAIN_HOLD_MS = 2500, 1100, 4500
+DATA_PICS, DATA_START_MS, DATA_MS, DATA_HOLD_MS = 8, 5000, 1000, 3500
 MODES = {"shared": "same mask in both channels", "independent": "a different mask in each channel",
          "complementary": "complementary masks"}
 
@@ -130,6 +131,20 @@ def inpaint(model, adi, normalizer, sampler, run_cfg):
     return norm.cube[:, FRAME], ctx, np.stack(masks), names, np.stack(preds), valid.astype(bool)
 
 
+def dataset_views(train_data, normalizer):
+    """The training sequences: name of the split, cleaned and normalised first channel, from the dataset file."""
+    meta = read_meta(Path(train_data))
+    split, names = meta["split"], meta["cube_names"]
+    run_cubes = {Path(c).name: c for c in json.loads((Path(train_data).parent / "config.json").read_text())["data"]
+                 ["cubes"]}
+    out = []
+    for i in sorted(names, key=int):
+        adi = Cleaner(fov_size=FOV, bad_frames=True, bad_pixels=True).run(load_cube(run_cubes[names[i]]))
+        out.append((split[names[i]], normalizer.transform(adi).cube[0], run_cubes[names[i]]))
+    order = {"train": 0, "valid": 1}
+    return sorted(out, key=lambda o: order.get(o[0], 2))
+
+
 def training_views(train_run, train_cube, sampler, normalizer, run_cfg):
     """A frame of a training sequence, one mask, the prediction of every snapshot of the training and the history."""
     snaps = sorted(Path(train_run).glob("snap_*.pt"))
@@ -155,7 +170,9 @@ def main():
     ap.add_argument("--cube", default=None)
     ap.add_argument("--run", required=True)
     ap.add_argument("--train-run", required=True, help="a run trained with snapshots snap_EEE.pt of the weights")
-    ap.add_argument("--train-cube", required=True, help="a sequence of the training set, shown in the first section")
+    ap.add_argument("--train-data", required=True, help="the dataset file of the training, next to its config.json")
+    ap.add_argument("--train-cube", default=None, help="the sequence shown in the training section (the first "
+                    "training sequence by default)")
     ap.add_argument("--ttt", action="store_true")
     ap.add_argument("--device", default=None)
     ap.add_argument("--out", default=str(OUT))
@@ -165,7 +182,9 @@ def main():
     adi, model, sampler, normalizer, run_cfg = prepare(args.cube, args.run, args.ttt, args.device, args.cache)
     norm, ctx, masks, names, preds, valid = inpaint(model, adi, normalizer, sampler, run_cfg)
     raw, C, n = adi.cube[:, FRAME], adi.n_bands, len(masks)
-    t_frame, t_mask, epochs, t_preds, history = training_views(args.train_run, args.train_cube, sampler, normalizer,
+    data = dataset_views(args.train_data, normalizer)
+    train_cube = args.train_cube or next(c for kind, _, c in data if kind == "train")
+    t_frame, t_mask, epochs, t_preds, history = training_views(args.train_run, train_cube, sampler, normalizer,
                                                                run_cfg)
 
     # running mean of the prediction over the passes in which each pixel was hidden, and its residual
@@ -209,6 +228,11 @@ def main():
         ax.set_xticks([]), ax.set_yticks([])
         return ax
 
+    def frame_axes_plain(ax):
+        ax.set_xlim(-0.5, 2 * half + 0.5), ax.set_ylim(-0.5, 2 * half + 0.5)
+        for sp in ax.spines.values():
+            sp.set_visible(False)
+
     def frame_axes(ax):
         ax.set_xlim(-0.5, 2 * half + 0.5), ax.set_ylim(-0.5, 2 * half + 0.5)
         for sp in ax.spines.values():
@@ -229,11 +253,11 @@ def main():
         fig.text(xc / FIG_W, y / FIG_H, bold, ha="center", fontsize=12, fontweight="bold", color=TEXT)
         fig.text(xc / FIG_W, (y - 0.24) / FIG_H, sub, ha="center", fontsize=10.5, color="#555")
 
-    def header(fig, y, number, name, text, active):
+    def header(fig, y, number, name, text, active, text_x=1.85):
         colour = TEXT if active else "#9aa0a8"
         fig.text(0.3 / FIG_W, y / FIG_H, f"{number}  {name}", ha="left", va="center", fontsize=15,
                  fontweight="bold", color=colour)
-        fig.text(1.85 / FIG_W, y / FIG_H, text, ha="left", va="center", fontsize=11.5, color=colour)
+        fig.text(text_x / FIG_W, y / FIG_H, text, ha="left", va="center", fontsize=11.5, color=colour)
         fig.add_artist(plt.Line2D([0.3 / FIG_W, 1 - 0.3 / FIG_W], [(y - 0.22) / FIG_H] * 2, color="#d5d9df", lw=1))
 
     def fade(fig, y0, y1):
@@ -242,7 +266,7 @@ def main():
 
     def training_section(fig, j, active):
         """Section 1: a frame of a training sequence, its hidden pixels predicted at epoch ``epochs[j]``."""
-        header(fig, 10.85, "1", "Training", "on other sequences, the hidden pixels are known, so no labels are "
+        header(fig, 10.85, "2", "Training", "on other sequences, the hidden pixels are known, so no labels are "
                "needed", active)
         side, y = 2.05, 7.8
         xs = (0.55, 3.35, 6.15)
@@ -282,7 +306,7 @@ def main():
 
     def inference_section(fig, k, show_fill, end, active):
         """Section 2: the new sequence, inpainted pass by pass in both channels."""
-        header(fig, 7.05, "2", "Inference", "on a new sequence, what the network cannot reconstruct is the signal",
+        header(fig, 7.05, "3", "Inference", "on a new sequence, what the network cannot reconstruct is the signal",
                active)
         mean, res, filled = (states[k] if show_fill else (states[k - 1] if k > 0 else (None, None, None))) \
             if active else (None, None, None)
@@ -326,14 +350,67 @@ def main():
         if not active:
             fade(fig, 0.75, 7.25)
 
-    def picture(phase, j=0, k=0, show_fill=False, end=False):
+    data_lohi = [(np.percentile(seq[0][sl][field], 1), np.percentile(seq[0][sl][field], 99.7)) for _, seq, _ in data]
+    g_data = torch.Generator().manual_seed(SEED + 11)
+    data_masks = [[draw_mask(mode, sampler, g_data) & valid for mode in MODES] for _ in range(DATA_PICS)]
+
+    def dataset_section(fig, p, active):
+        """Section 1: the training sequences, and the random masks drawn on their frames."""
+        header(fig, 14.15, "1", "Training dataset", "observations of other stars, no planet labels, only the frames "
+               "themselves", active, text_x=3.05)
+        side, step, y = 1.32, 0.075, 11.55
+        for i, (kind, seq, _) in enumerate(data):
+            x = 0.45 + i * 1.92
+            T = seq.shape[0]
+            t_front = int(round(p / max(DATA_PICS - 1, 1) * (T - 1))) if active else 0
+            for d in range(4, -1, -1):  # the stack, the front frame plays the sequence
+                t = t_front if d == 0 else (t_front + 7 * d) % T
+                ax = box(fig, x + d * step, y + d * step, side, side)
+                ax.set_facecolor("none")
+                show(ax, seq[t], *data_lohi[i])
+                ax.add_patch(plt.Circle((half, half), r_out, fill=False, color="white", lw=1.6))
+                frame_axes_plain(ax)
+            colour = "#3b4b63" if kind == "train" else "#e8743b"
+            label = "training" if kind == "train" else "validation"
+            fig.text((x + side / 2 + 2 * step) / FIG_W, 13.37 / FIG_H, label, ha="center", fontsize=11,
+                     fontweight="bold", color=colour)
+            fig.text((x + side / 2 + 2 * step) / FIG_W, 13.13 / FIG_H, f"{T} frames × 2 channels", ha="center",
+                     fontsize=10, color="#555")
+            if active and i == 0:
+                fig.text((x + side / 2) / FIG_W, (y - 0.12) / FIG_H, f"frame {t_front + 1} of {T}", ha="center",
+                         va="top", fontsize=9.5, color="#555")
+        # the masks: three relations between the two channels
+        fig.text(9.85 / FIG_W, 13.37 / FIG_H, "Random masks on every frame", ha="center", fontsize=11, fontweight="bold",
+                 color=TEXT)
+        fig.text(9.85 / FIG_W, 13.13 / FIG_H, "channel 1 above, channel 2 below", ha="center", fontsize=10,
+                 color="#555")
+        ms = 0.78
+        for i, (mode, label) in enumerate(zip(MODES, ("same", "different", "complementary"))):
+            x = 8.2 + i * 1.15
+            for c, yy in enumerate((12.15, 11.3)):
+                ax = box(fig, x, yy, ms, ms)
+                ax.set_facecolor("none")
+                show(ax, data[0][1][0], *data_lohi[0])
+                over = grey.copy()
+                over[..., 3] = 0.93 * data_masks[p if active else 0][i][c][sl]
+                ax.imshow(over, origin="lower", interpolation="nearest")
+                frame_axes_plain(ax)
+            fig.text((x + ms / 2) / FIG_W, 11.17 / FIG_H, label, ha="center", va="top", fontsize=10, color="#555")
+        if not active:
+            fade(fig, 11.0, 14.4)
+
+    def picture(phase, j=0, k=0, show_fill=False, end=False, p=0):
         fig = plt.figure(figsize=(FIG_W, FIG_H), dpi=80)
         fig.patch.set_facecolor("white")
         fig.text(0.5, 1 - 0.3 / FIG_H, "Self-supervised masked inpainting  ·  what the network cannot reconstruct "
                  "is the signal", ha="center", va="center", fontsize=14.5, fontweight="bold", color=TEXT)
-        training_section(fig, j if phase == "train" else len(epochs) - 1, phase == "train")
+        dataset_section(fig, p, phase == "data")
+        training_section(fig, j if phase == "train" else (0 if phase == "data" else len(epochs) - 1), phase == "train")
         inference_section(fig, k, show_fill, end, phase == "infer")
-        if phase == "train":
+        if phase == "data":
+            note = ("Each observation is a sequence of frames of one star in 2 wavelength channels.\n"
+                    "Random masks hide parts of the frames, and those hidden pixels are what the network must predict.")
+        elif phase == "train":
             note = ("The network learns to fill in hidden parts of frames from the rest of the sequence.\n"
                     "Speckle noise is structured, so it can be predicted.")
         elif end:
@@ -352,9 +429,13 @@ def main():
         return im
 
     frames, durations = [], []
+    for p in range(DATA_PICS):
+        frames.append(picture("data", p=p)), durations.append(DATA_MS)
+    durations[0], durations[-1] = DATA_START_MS, DATA_HOLD_MS
+    first_train = len(frames)
     for j in range(len(epochs)):
         frames.append(picture("train", j=j)), durations.append(TRAIN_MS)
-    durations[0], durations[-1] = TRAIN_START_MS, TRAIN_HOLD_MS
+    durations[first_train], durations[-1] = TRAIN_START_MS, TRAIN_HOLD_MS
     for k in range(n):
         if k < SLOW:
             frames.append(picture("infer", k=k)), durations.append(SLOW_MS)
@@ -365,7 +446,7 @@ def main():
     frames.append(picture("infer", k=n - 1, show_fill=True, end=True)), durations.append(HOLD_MS)
 
     sheet = Image.new("RGB", (frames[0].width, 3 * frames[0].height))
-    for i, f in enumerate((frames[0], frames[len(epochs) + 1], frames[-1])):
+    for i, f in enumerate((frames[0], frames[first_train + len(epochs) + 1], frames[-1])):
         sheet.paste(f, (0, i * f.height))
     palette = sheet.quantize(colors=223, method=Image.Quantize.MEDIANCUT)
     greys = [int(v) for v in np.linspace(0, 255, 32) for _ in range(3)]  # the text and the white background
