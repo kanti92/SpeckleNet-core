@@ -1,6 +1,11 @@
-"""Animation at the top of the README: SpeckleNet inpaints one frame of a real sequence, in two channels.
+"""Animation at the top of the README, in two sections: training, then inference on a new sequence.
 
-The sequence is a SPHERE-IRDIS observation in the H2 and H3 bands from the ESO archive (160 frames, 82 degrees of
+The first section shows how the network is trained: a frame of one of the training sequences with a mask, the
+hidden pixels predicted by snapshots of the network taken during the training (``--train-run``, written by a run
+that copies its weights to ``snap_EEE.pt`` at chosen epochs, ``snap_000.pt`` holding the random initial weights),
+the true hidden pixels, and the training and validation losses. The second section shows the inference.
+
+The new sequence is a SPHERE-IRDIS observation in the H2 and H3 bands from the ESO archive (160 frames, 82 degrees of
 field rotation, taken without the waffle spots that mark the star), reduced by the SPHERE Data Center, cropped to
 128 px and cleaned with ``Cleaner``. A fake planet with a contrast of 1e-4 at 430 mas is injected in it with
 ``evaluation.inject``, bright enough to stand out in the residual of a single frame. The masked U-Net is a prior
@@ -20,10 +25,11 @@ predicted yet is kept, so that the whole field is covered early and the later pa
 picture marks the injected planet in the residual of the frame.
 
     PYTORCH_ENABLE_MPS_FALLBACK=1 python docs/make_inpainting_animation.py --cube SPHERE_FOLDER --run RUN_DIR --ttt \\
-        --device mps --cache adapted.npz
+        --device mps --cache adapted.npz --train-run SNAPSHOT_RUN_DIR --train-cube TRAINING_SEQUENCE
 """
 
 import argparse
+import json
 from pathlib import Path
 
 import matplotlib
@@ -52,11 +58,12 @@ OUT = DOCS / "figures" / "inpainting.gif"
 # separation (mas), position angle (deg), contrast
 PLANETS = [(430, 120, 1e-4)]
 BANDS, WAVELENGTHS = ("H2", "H3"), (1.59, 1.67)  # micron
-FIG_W, FIG_H, BODY_H = 12.0, 10.0, 8.3  # inches; the panels use the lower BODY_H
+FIG_W, FIG_H = 12.0, 11.6  # inches
 FOV, SEED, FRAME = 128, 0, 0
 N_PASSES, CANDIDATES, SLOW = 24, 6, 3  # passes, draws per pass, passes shown in two steps (mask, then prediction)
 HIDDEN, EDGE, EMPTY, RING, STAR, TEXT = "#8d96a3", "#7fe3ff", "#eef0f3", "#7fe3ff", "#ffd84a", "#222222"
 SLOW_MS, FAST_MS, END_MS, HOLD_MS = 800, 180, 900, 5000
+TRAIN_MS, TRAIN_HOLD_MS = 450, 1800
 MODES = {"shared": "same mask in both channels", "independent": "a different mask in each channel",
          "complementary": "complementary masks"}
 
@@ -123,10 +130,32 @@ def inpaint(model, adi, normalizer, sampler, run_cfg):
     return norm.cube[:, FRAME], ctx, np.stack(masks), names, np.stack(preds), valid.astype(bool)
 
 
+def training_views(train_run, train_cube, sampler, normalizer, run_cfg):
+    """A frame of a training sequence, one mask, the prediction of every snapshot of the training and the history."""
+    snaps = sorted(Path(train_run).glob("snap_*.pt"))
+    adi = Cleaner(fov_size=FOV, bad_frames=True, bad_pixels=True).run(load_cube(train_cube))
+    norm = normalizer.transform(adi)
+    x = np.concatenate([norm.cube, _context_channels(norm, pipeline._run_context(run_cfg))], axis=0)
+    t = adi.n_frames // 2 if hasattr(adi, "n_frames") else norm.cube.shape[1] // 2
+    mask = draw_mask("shared", sampler, torch.Generator().manual_seed(SEED + 7)) & sampler.valid.numpy()
+    xb, mb = torch.as_tensor(x[:, t][None], dtype=torch.float32), torch.as_tensor(mask)[None]
+    epochs, preds = [], []
+    for path in snaps:
+        model, *_ = pipeline.load_run(train_run, "cpu", weights=path.name)
+        model.eval()
+        with torch.no_grad():
+            preds.append(model.predict_batch(xb, mb)[0].float().numpy())
+        epochs.append(int(path.stem.split("_")[1]))
+    history = json.loads((Path(train_run) / "history.json").read_text())
+    return norm.cube[:, t], mask, epochs, preds, history
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--cube", default=None)
     ap.add_argument("--run", required=True)
+    ap.add_argument("--train-run", required=True, help="a run trained with snapshots snap_EEE.pt of the weights")
+    ap.add_argument("--train-cube", required=True, help="a sequence of the training set, shown in the first section")
     ap.add_argument("--ttt", action="store_true")
     ap.add_argument("--device", default=None)
     ap.add_argument("--out", default=str(OUT))
@@ -136,6 +165,8 @@ def main():
     adi, model, sampler, normalizer, run_cfg = prepare(args.cube, args.run, args.ttt, args.device, args.cache)
     norm, ctx, masks, names, preds, valid = inpaint(model, adi, normalizer, sampler, run_cfg)
     raw, C, n = adi.cube[:, FRAME], adi.n_bands, len(masks)
+    t_frame, t_mask, epochs, t_preds, history = training_views(args.train_run, args.train_cube, sampler, normalizer,
+                                                               run_cfg)
 
     # running mean of the prediction over the passes in which each pixel was hidden, and its residual
     sums, counts, states = np.zeros(norm.shape), np.zeros(norm.shape, int), []
@@ -156,6 +187,7 @@ def main():
     field = valid[sl]
     lo = [np.percentile(norm[c][sl][field], 1) for c in range(C)]
     hi = [np.percentile(norm[c][sl][field], 99.7) for c in range(C)]
+    t_lo, t_hi = np.percentile(t_frame[0][sl][field], 1), np.percentile(t_frame[0][sl][field], 99.7)
     r_hi = [np.nanpercentile(np.abs(states[-1][1][c][valid]), 99.3) for c in range(C)]
     cmap = plt.get_cmap("inferno").copy()
     cmap.set_bad((1, 1, 1, 0))
@@ -171,83 +203,107 @@ def main():
         r = adi.mas_to_px(sep)
         planets.append((half + r * np.cos(th), half + r * np.sin(th), c))
 
-    def Y(f, off=0.0):
-        """A height given as a fraction of the BODY_H layout, as a fraction of the figure (``off`` in inches)."""
-        return (f * BODY_H + off) / FIG_H
-
-    def headline(fig):
-        fig.text(0.5, 1 - 0.4 / FIG_H, "Self-supervised masked inpainting  ·  what the network cannot reconstruct is the signal",
-                 ha="center", va="center", fontsize=14, fontweight="bold", color=TEXT)
-
-    def thumb(fig, x, y, image, lo_, hi_, hidden=None):
-        side = 1.15  # inches
-        ax = fig.add_axes((x, y, side / FIG_W, side / FIG_H))
-        ax.imshow(np.where(disc, image, np.nan)[sl], origin="lower", cmap=cmap, vmin=lo_, vmax=hi_,
-                  interpolation="nearest")
-        if hidden is not None:
-            over = grey.copy()
-            over[..., 3] = 0.93 * hidden[sl]
-            ax.imshow(over, origin="lower", interpolation="nearest")
+    def box(fig, x, y, w, h):
+        """An axes placed in inches from the lower left corner of the figure."""
+        ax = fig.add_axes((x / FIG_W, y / FIG_H, w / FIG_W, h / FIG_H))
         ax.set_xticks([]), ax.set_yticks([])
+        return ax
+
+    def frame_axes(ax):
         ax.set_xlim(-0.5, 2 * half + 0.5), ax.set_ylim(-0.5, 2 * half + 0.5)
         for sp in ax.spines.values():
             sp.set_visible(False)
-        return x + side / FIG_W / 2
+        ax.plot([half], [half], marker="*", ms=13, color=STAR, mec="#333", mew=0.8, zorder=5)
 
-    spread = ctx[C]
-    s_lo, s_hi = np.percentile(spread[sl][field], 1), np.percentile(spread[sl][field], 99.7)
+    def show(ax, image, lo_, hi_):
+        ax.imshow(np.where(disc, image, np.nan)[sl], origin="lower", cmap=cmap, vmin=lo_, vmax=hi_,
+                  interpolation="nearest")
 
-    def inputs_strip(fig, k, end):
-        """What the network is given for one channel, and what it returns."""
-        y0, y_lab = 7.8 / FIG_H, 7.72 / FIG_H
-        fig.text(0.5, 9.17 / FIG_H, "Network input, for each channel  ·  the masked frame, plus the median and spread "
-                 "of the frames in which the planet has moved away", ha="center", va="center", fontsize=11.5,
+    def hide(ax, hidden):
+        over = grey.copy()
+        over[..., 3] = 0.93 * hidden[sl]
+        ax.imshow(over, origin="lower", interpolation="nearest")
+        ax.contour(hidden[sl].astype(float), levels=[0.5], colors=EDGE, linewidths=0.8)
+
+    def title(fig, xc, y, bold, sub):
+        fig.text(xc / FIG_W, y / FIG_H, bold, ha="center", fontsize=12, fontweight="bold", color=TEXT)
+        fig.text(xc / FIG_W, (y - 0.24) / FIG_H, sub, ha="center", fontsize=10.5, color="#555")
+
+    def header(fig, y, number, name, text, active):
+        colour = TEXT if active else "#9aa0a8"
+        fig.text(0.3 / FIG_W, y / FIG_H, f"{number}  {name}", ha="left", va="center", fontsize=15,
+                 fontweight="bold", color=colour)
+        fig.text(1.85 / FIG_W, y / FIG_H, text, ha="left", va="center", fontsize=11.5, color=colour)
+        fig.add_artist(plt.Line2D([0.3 / FIG_W, 1 - 0.3 / FIG_W], [(y - 0.22) / FIG_H] * 2, color="#d5d9df", lw=1))
+
+    def fade(fig, y0, y1):
+        fig.add_artist(plt.Rectangle((0, y0 / FIG_H), 1, (y1 - y0) / FIG_H, transform=fig.transFigure, fc="white",
+                                     ec="none", alpha=0.62, zorder=20))
+
+    def training_section(fig, j, active):
+        """Section 1: a frame of a training sequence, its hidden pixels predicted at epoch ``epochs[j]``."""
+        header(fig, 10.85, "1", "Training", "on other sequences, the hidden pixels are known, so no labels are "
+               "needed", active)
+        side, y = 2.05, 7.8
+        xs = (0.55, 3.35, 6.15)
+        shown = ~t_mask[0] & disc  # the visible pixels, greyed out in the output and in the truth
+        for x, (bold, sub), image, hidden in zip(
+                xs, (("Masked frame", "+ median and spread of other frames"), ("Network output", "hidden pixels predicted"),
+                     ("Truth", "what was hidden")), (t_frame[0], t_preds[j][0], t_frame[0]), (t_mask[0], shown, shown)):
+            ax = box(fig, x, y, side, side)
+            show(ax, image, t_lo, t_hi)
+            hide(ax, hidden)
+            frame_axes(ax)
+            title(fig, x + side / 2, y + side + 0.36, bold, sub)
+        mid = y + side / 2
+        fig.text((xs[0] + side + 0.375) / FIG_W, mid / FIG_H, "U-Net", ha="center", va="center", fontsize=10.5,
+                 fontweight="bold", color="white", bbox=dict(boxstyle="round,pad=0.45", fc="#3b4b63", ec="none"))
+        fig.text((xs[1] + side + 0.375) / FIG_W, mid / FIG_H, "vs", ha="center", va="center", fontsize=16,
                  color="#444")
-        labels = ("masked frame (a)", "median, other frames", "spread, other frames")
-        images = ((norm[0], lo[0], hi[0], None if end else masks[k][0]), (ctx[0], lo[0], hi[0], None),
-                  (spread, s_lo, s_hi, None))
-        xs = (0.15, 0.33, 0.51)
-        for i, (x, lab, (im, a, b, hid)) in enumerate(zip(xs, labels, images)):
-            xc = thumb(fig, x, y0, im, a, b, hid)
-            fig.text(xc, y_lab, lab, ha="center", va="top", fontsize=10.5, color="#555")
-            if i < 2:
-                fig.text(x + 0.138, y0 + 0.575 / FIG_H, "+", ha="center", va="center", fontsize=22, color="#444")
-        yc = y0 + 0.575 / FIG_H
-        fig.text(0.66, yc, "→", ha="center", va="center", fontsize=24, color="#444")
-        fig.text(0.735, yc, "U-Net", ha="center", va="center", fontsize=14, fontweight="bold", color="white",
-                 bbox=dict(boxstyle="round,pad=0.6", fc="#3b4b63", ec="none"))
-        fig.text(0.81, yc, "→", ha="center", va="center", fontsize=24, color="#444")
-        fig.text(0.84, yc, "the hidden pixels\n(b)", ha="left", va="center", fontsize=11.5, color="#333",
-                 linespacing=1.4)
+        ax = fig.add_axes((9.15 / FIG_W, (y + 0.25) / FIG_H, 2.55 / FIG_W, (side - 0.25) / FIG_H))
+        ep = np.asarray(history["epoch"])
+        ax.plot(ep, history["train_loss"], color="#8d96a3", lw=1.2, label="training")
+        val = np.asarray([np.nan if v is None else v for v in history["val_loss"]], float)
+        ax.plot(ep, val, color="#e8743b", lw=1.4, label="validation")
+        e = epochs[j]
+        ax.axvline(max(e, 0.75), color="#3b4b63", lw=1.2, ls="--")
+        ax.set_yscale("log"), ax.set_xscale("log")
+        ax.set_xlim(0.7, ep[-1] * 1.1)
+        ax.set_xlabel("epoch", fontsize=10), ax.tick_params(labelsize=8.5)
+        for k in ("top", "right"):
+            ax.spines[k].set_visible(False)
+        ax.legend(fontsize=8.5, frameon=False, loc="upper right")
+        title(fig, 9.15 + 2.55 / 2, y + side + 0.36, "Loss", "on the hidden pixels only")
+        fig.text((xs[1] + side / 2) / FIG_W, (y - 0.32) / FIG_H,
+                 "untrained network (random weights)" if e == 0 else f"epoch {e} of {ep[-1]}", ha="center",
+                 fontsize=11.5, fontweight="bold", color="#3b4b63")
+        if not active:
+            fade(fig, 7.25, 11.05)
 
-    def picture(k, show_fill, end=False):
-        """Pass ``k`` with its mask; ``show_fill`` adds its prediction; ``end`` is the closing picture."""
-        mean, res, filled = states[k] if show_fill else (states[k - 1] if k > 0 else (None, None, None))
-        fig = plt.figure(figsize=(FIG_W, FIG_H), dpi=88)
-        fig.patch.set_facecolor("white")
-        inputs_strip(fig, k, end)
-        w, gap, left, h, bottoms = 0.26, 0.07, 0.06, Y(0.352), (Y(0.462), Y(0.092))
+    def inference_section(fig, k, show_fill, end, active):
+        """Section 2: the new sequence, inpainted pass by pass in both channels."""
+        header(fig, 7.05, "2", "Inference", "on a new sequence, what the network cannot reconstruct is the signal",
+               active)
+        mean, res, filled = (states[k] if show_fill else (states[k - 1] if k > 0 else (None, None, None))) \
+            if active else (None, None, None)
+        side, gapx, x0, ys = 2.55, 0.95, 1.05, (3.62, 0.84)
         titles = (("(a) Input frame, masked", "star + speckle noise + hidden planet"),
                   ("(b) Reconstruction", "only speckle noise"), ("(c) Reconstruction error", "planet revealed"))
-        for c, bottom in enumerate(bottoms):
-            axes = [fig.add_axes((left + i * (w + gap), bottom, w, h)) for i in range(3)]
+        for c, y in enumerate(ys):
+            axes = [box(fig, x0 + i * (side + gapx), y, side, side) for i in range(3)]
             for i, sym in enumerate(("−", "=")):
-                fig.text(left + w + gap / 2 + i * (w + gap), bottom + h / 2, sym, ha="center", va="center",
-                         fontsize=30, color="#444")
-            fig.text(left / 2 - 0.007, bottom + h / 2, f"Channel {c + 1}", ha="center", va="center", rotation=90,
-                     fontsize=14, fontweight="bold", color="#333")
-            fig.text(left / 2 + 0.013, bottom + h / 2, f"wavelength {WAVELENGTHS[c]} µm ({BANDS[c]})", ha="center", va="center", rotation=90,
-                     fontsize=11, color="#666")
-            axes[0].imshow(np.where(disc, norm[c], np.nan)[sl], origin="lower", cmap=cmap, vmin=lo[c], vmax=hi[c],
-                           interpolation="nearest")
-            if not end:
-                hidden = masks[k][c][sl]
-                over = grey.copy()
-                over[..., 3] = 0.93 * hidden
-                axes[0].imshow(over, origin="lower", interpolation="nearest")
-                axes[0].contour(hidden.astype(float), levels=[0.5], colors=EDGE, linewidths=0.8)
+                fig.text((x0 + side + gapx / 2 + i * (side + gapx)) / FIG_W, (y + side / 2) / FIG_H, sym,
+                         ha="center", va="center", fontsize=26, color="#444")
+            fig.text(0.42 / FIG_W, (y + side / 2) / FIG_H, f"Channel {c + 1}", ha="center", va="center", rotation=90,
+                     fontsize=12.5, fontweight="bold", color="#333")
+            fig.text(0.68 / FIG_W, (y + side / 2) / FIG_H, f"{WAVELENGTHS[c]} µm ({BANDS[c]})", ha="center",
+                     va="center", rotation=90, fontsize=10, color="#666")
+            show(axes[0], norm[c], lo[c], hi[c])
+            if active and not end:
+                hide(axes[0], masks[k][c])
                 if show_fill:  # the region just filled in by the network
-                    axes[1].contour(hidden.astype(float), levels=[0.5], colors=EDGE, linewidths=0.8, zorder=4)
+                    axes[1].contour(masks[k][c][sl].astype(float), levels=[0.5], colors=EDGE, linewidths=0.8,
+                                    zorder=4)
             for ax in axes[1:]:
                 ax.imshow(empty, origin="lower", interpolation="nearest")
             if mean is not None:
@@ -255,27 +311,32 @@ def main():
                                vmin=lo[c], vmax=hi[c], interpolation="nearest")
                 axes[2].imshow(np.where(filled[c] & valid, res[c], np.nan)[sl], origin="lower", cmap=cmap,
                                vmin=-0.4 * r_hi[c], vmax=r_hi[c], interpolation="nearest")
-            if not end:
-                for x, y, _ in planets:
-                    axes[2].add_patch(plt.Circle((x, y), ring, fill=False, color=RING, lw=1.1, ls="--"))
+            if active and not end:
+                for x, yp, _ in planets:
+                    axes[2].add_patch(plt.Circle((x, yp), ring, fill=False, color=RING, lw=1.1, ls="--"))
             for i, ax in enumerate(axes):
-                ax.set_xticks([]), ax.set_yticks([])
-                ax.set_xlim(-0.5, 2 * half + 0.5), ax.set_ylim(-0.5, 2 * half + 0.5)
-                for s in ax.spines.values():
-                    s.set_visible(False)
-                ax.plot([half], [half], marker="*", ms=16, color=STAR, mec="#333", mew=0.8, zorder=5)
+                frame_axes(ax)
                 if c == 0:
-                    x0 = left + i * (w + gap) + w / 2
-                    fig.text(x0, bottom + h + Y(0.053), titles[i][0], ha="center", fontsize=12.5, fontweight="bold",
-                             color=TEXT)
-                    fig.text(x0, bottom + h + Y(0.02), titles[i][1], ha="center", fontsize=11.5, color="#555")
+                    title(fig, x0 + i * (side + gapx) + side / 2, y + side + 0.36, *titles[i])
             if end:
-                for x, y, contrast in planets:
-                    axes[2].add_patch(plt.Circle((x, y), ring, fill=False, color=RING, lw=2.0))
-                    axes[2].text(x, y + ring + 1.5, "planet", color="white", ha="center", va="bottom", fontsize=12,
+                for x, yp, _ in planets:
+                    axes[2].add_patch(plt.Circle((x, yp), ring, fill=False, color=RING, lw=2.0))
+                    axes[2].text(x, yp + ring + 1.5, "planet", color="white", ha="center", va="bottom", fontsize=11,
                                  fontweight="bold", path_effects=[withStroke(linewidth=2.6, foreground="#222")])
-        headline(fig)
-        if end:
+        if not active:
+            fade(fig, 0.75, 7.25)
+
+    def picture(phase, j=0, k=0, show_fill=False, end=False):
+        fig = plt.figure(figsize=(FIG_W, FIG_H), dpi=80)
+        fig.patch.set_facecolor("white")
+        fig.text(0.5, 1 - 0.3 / FIG_H, "Self-supervised masked inpainting  ·  what the network cannot reconstruct "
+                 "is the signal", ha="center", va="center", fontsize=14.5, fontweight="bold", color=TEXT)
+        training_section(fig, j if phase == "train" else len(epochs) - 1, phase == "train")
+        inference_section(fig, k, show_fill, end, phase == "infer")
+        if phase == "train":
+            note = ("The network learns to fill in hidden parts of frames from the rest of the sequence.\n"
+                    "Speckle noise is structured, so it can be predicted.")
+        elif end:
             note = ("The planet cannot be predicted from its surroundings, so it remains in the reconstruction error.\n"
                     f"Circle: a fake planet {contrast_text(PLANETS[0][2])} times as bright as the star, injected at "
                     f"{PLANETS[0][0] / 1000:.2f}″.")
@@ -284,24 +345,27 @@ def main():
             state = (f"{cov:.0f} % of the pixels predicted" if cov < 100 else
                      f"every pixel predicted, {masks[: k + 1].sum(0)[:, valid].mean():.1f} times on average")
             note = f"Pass {k + 1} of {n}  ·  {names[k]}\n{state}"
-        fig.text(0.5, 0.012, note, ha="center", va="bottom", fontsize=12, color="#333", linespacing=1.5)
+        fig.text(0.5, 0.08 / FIG_H, note, ha="center", va="bottom", fontsize=11.5, color="#333", linespacing=1.45)
         fig.canvas.draw()
         im = Image.fromarray(np.asarray(fig.canvas.buffer_rgba())[..., :3].copy())
         plt.close(fig)
         return im
 
     frames, durations = [], []
+    for j in range(len(epochs)):
+        frames.append(picture("train", j=j)), durations.append(TRAIN_MS)
+    durations[-1] = TRAIN_HOLD_MS
     for k in range(n):
         if k < SLOW:
-            frames.append(picture(k, False)), durations.append(SLOW_MS)
-            frames.append(picture(k, True)), durations.append(SLOW_MS)
+            frames.append(picture("infer", k=k)), durations.append(SLOW_MS)
+            frames.append(picture("infer", k=k, show_fill=True)), durations.append(SLOW_MS)
         else:
-            frames.append(picture(k, True)), durations.append(FAST_MS)
+            frames.append(picture("infer", k=k, show_fill=True)), durations.append(FAST_MS)
     durations[-1] = END_MS
-    frames.append(picture(n - 1, True, end=True)), durations.append(HOLD_MS)
+    frames.append(picture("infer", k=n - 1, show_fill=True, end=True)), durations.append(HOLD_MS)
 
     sheet = Image.new("RGB", (frames[0].width, 3 * frames[0].height))
-    for i, f in enumerate((frames[0], frames[1], frames[-1])):
+    for i, f in enumerate((frames[0], frames[len(epochs) + 1], frames[-1])):
         sheet.paste(f, (0, i * f.height))
     palette = sheet.quantize(colors=223, method=Image.Quantize.MEDIANCUT)
     greys = [int(v) for v in np.linspace(0, 255, 32) for _ in range(3)]  # the text and the white background
