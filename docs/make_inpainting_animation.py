@@ -39,7 +39,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 from matplotlib.colors import to_rgb  # noqa: E402
-from matplotlib.patches import FancyBboxPatch  # noqa: E402
+from matplotlib.patches import FancyArrowPatch, FancyBboxPatch  # noqa: E402
 from matplotlib.patheffects import withStroke  # noqa: E402
 from PIL import Image  # noqa: E402
 from scipy.spatial import cKDTree  # noqa: E402
@@ -74,7 +74,8 @@ THEMES = {  # light for the light theme of GitHub, dark for its dark theme (back
 P = dict(THEMES["light"])
 SLOW_MS, FAST_MS, END_MS, HOLD_MS = 1500, 350, 1500, 8000
 TRAIN_START_MS, TRAIN_MS, TRAIN_HOLD_MS = 2500, 1100, 4500
-DATA_PICS, DATA_START_MS, DATA_MS, DATA_HOLD_MS = 8, 5000, 1000, 3500
+DATA_PICS, DATA_START_MS, DATA_MS, DATA_HOLD_MS = 9, 4000, 900, 5000
+N_SEQUENCES, VAL_FRAC, N_ICONS = 945, 0.1, 27  # the H-band dataset of SpeckleNet; icons drawn in the first section
 MODES = {"shared": "same mask in both channels", "independent": "a different mask in each channel",
          "complementary": "complementary masks"}
 
@@ -142,7 +143,7 @@ def inpaint(model, adi, normalizer, sampler, run_cfg):
 
 
 def dataset_views(train_data, normalizer):
-    """The training sequences: name of the split, cleaned and normalised first channel, from the dataset file."""
+    """The training sequences: name of the split, the cleaned and normalised cube and its path, from the dataset file."""
     meta = read_meta(Path(train_data))
     split, names = meta["split"], meta["cube_names"]
     run_cubes = {Path(c).name: c for c in json.loads((Path(train_data).parent / "config.json").read_text())["data"]
@@ -150,9 +151,34 @@ def dataset_views(train_data, normalizer):
     out = []
     for i in sorted(names, key=int):
         adi = Cleaner(fov_size=FOV, bad_frames=True, bad_pixels=True).run(load_cube(run_cubes[names[i]]))
-        out.append((split[names[i]], normalizer.transform(adi).cube[0], run_cubes[names[i]]))
+        out.append((split[names[i]], normalizer.transform(adi).cube, run_cubes[names[i]]))
     order = {"train": 0, "valid": 1}
     return sorted(out, key=lambda o: order.get(o[0], 2))
+
+
+def gallery_views(folder, n, normalizer, cache=None):
+    """Three frames of the first channel of ``n`` sequences spread over ``folder``, for the icons of the dataset."""
+    cache = Path(cache) if cache else None
+    if cache is not None and cache.exists():
+        return list(np.load(cache)["icons"])
+    paths = sorted(q for q in Path(folder).iterdir() if q.is_dir())
+    icons = []
+    for q in [paths[i] for i in np.linspace(0, len(paths) - 1, 3 * n).round().astype(int)]:
+        if len(icons) == n:
+            break
+        try:
+            adi = Cleaner(fov_size=FOV, bad_frames=False, bad_pixels=False).run(load_cube(q))
+        except Exception:  # an incomplete folder
+            continue
+        cube = normalizer.transform(adi).cube[0]
+        three = cube[np.linspace(0, cube.shape[0] - 1, 3).round().astype(int)]
+        spread = np.percentile(three.reshape(3, -1), 99, axis=1)
+        if np.ptp(spread) > 0.25 * np.abs(spread).max():  # a frame unlike the others, odd as an icon
+            continue
+        icons.append(three)
+    if cache is not None:
+        np.savez_compressed(cache, icons=np.stack(icons))
+    return icons
 
 
 def training_views(train_run, train_cube, sampler, normalizer, run_cfg):
@@ -181,6 +207,8 @@ def main():
     ap.add_argument("--run", required=True)
     ap.add_argument("--train-run", required=True, help="a run trained with snapshots snap_EEE.pt of the weights")
     ap.add_argument("--train-data", required=True, help="the dataset file of the training, next to its config.json")
+    ap.add_argument("--gallery", required=True, help="a folder of sequences, drawn as the icons of the dataset")
+    ap.add_argument("--gallery-cache", default=None)
     ap.add_argument("--train-cube", default=None, help="the sequence shown in the training section (the first "
                     "training sequence by default)")
     ap.add_argument("--ttt", action="store_true")
@@ -195,6 +223,7 @@ def main():
     norm, ctx, masks, names, preds, valid = inpaint(model, adi, normalizer, sampler, run_cfg)
     raw, C, n = adi.cube[:, FRAME], adi.n_bands, len(masks)
     data = dataset_views(args.train_data, normalizer)
+    gallery = gallery_views(args.gallery, N_ICONS, normalizer, args.gallery_cache)
     train_cube = args.train_cube or next(c for kind, _, c in data if kind == "train")
     t_frame, t_mask, epochs, t_preds, history = training_views(args.train_run, train_cube, sampler, normalizer,
                                                                run_cfg)
@@ -374,52 +403,72 @@ def main():
         if not active:
             fade(fig, 0.72, 7.27)
 
-    data_lohi = [(np.percentile(seq[0][sl][field], 1), np.percentile(seq[0][sl][field], 99.7)) for _, seq, _ in data]
-    g_data = torch.Generator().manual_seed(SEED + 11)
-    data_masks = [[draw_mask(mode, sampler, g_data) & valid for mode in MODES] for _ in range(DATA_PICS)]
+    data_lohi = [(np.percentile(data[0][1][c][0][sl][field], 1), np.percentile(data[0][1][c][0][sl][field], 99.7))
+                 for c in range(C)]
+
+    def stack(fig, x, y, side, frames_, lo_, hi_, step, edge=None, lw=1.6):
+        """Frames drawn one behind the other, the first in front."""
+        for d in range(len(frames_) - 1, -1, -1):
+            ax = box(fig, x + d * step, y + d * step, side, side)
+            show(ax, frames_[d], lo_, hi_)
+            ax.add_patch(plt.Circle((half, half), r_out, fill=False, color=P["card"], lw=lw))
+            if d == 0 and edge is not None:
+                ax.add_patch(plt.Circle((half, half), r_out - 1, fill=False, color=edge, lw=2.2))
+            frame_axes_plain(ax)
+
+    gal_lohi = [(np.percentile(g[:, sl[0], sl[1]][:, field], 1), np.percentile(g[:, sl[0], sl[1]][:, field], 99.7))
+                for g in gallery]
+    val_icons = set(np.random.default_rng(SEED).choice(len(gallery), max(1, round(VAL_FRAC * len(gallery))),
+                                                       replace=False).tolist())
 
     def dataset_section(fig, p, active):
-        """Section 1: the training sequences, and the random masks drawn on their frames."""
+        """Section 1: one sequence as a 4D cube, and many sequences split into training and validation."""
         header(fig, 14.15, "1", "Training dataset", "observations of other stars, no planet labels, only the frames "
                "themselves", active, text_x=3.05)
-        side, step, y = 1.32, 0.075, 11.55
-        for i, (kind, seq, _) in enumerate(data):
-            x = 0.45 + i * 1.92
-            T = seq.shape[0]
-            t_front = int(round(p / max(DATA_PICS - 1, 1) * (T - 1))) if active else 0
-            for d in range(4, -1, -1):  # the stack, the front frame plays the sequence
-                t = t_front if d == 0 else (t_front + 7 * d) % T
-                ax = box(fig, x + d * step, y + d * step, side, side)
-                ax.set_facecolor("none")
-                show(ax, seq[t], *data_lohi[i])
-                ax.add_patch(plt.Circle((half, half), r_out, fill=False, color=P["card"], lw=1.8))
-                frame_axes_plain(ax)
-            colour = P["accent_text"] if kind == "train" else P["orange"]
-            label = "training" if kind == "train" else "validation"
-            fig.text((x + side / 2 + 2 * step) / FIG_W, 13.37 / FIG_H, label, ha="center", fontsize=11,
-                     fontweight="bold", color=colour)
-            fig.text((x + side / 2 + 2 * step) / FIG_W, 13.13 / FIG_H, f"{T} frames × 2 channels", ha="center",
-                     fontsize=10, color=P["sub"])
-            if active and i == 0:
-                fig.text((x + side / 2) / FIG_W, (y - 0.12) / FIG_H, f"frame {t_front + 1} of {T}", ha="center",
-                         va="top", fontsize=9.5, color=P["sub"])
-        # the masks: three relations between the two channels
-        fig.text(9.85 / FIG_W, 13.37 / FIG_H, "Random masks on every frame", ha="center", fontsize=11, fontweight="bold",
-                 color=P["text"])
-        fig.text(9.85 / FIG_W, 13.13 / FIG_H, "channel 1 above, channel 2 below", ha="center", fontsize=10,
-                 color=P["sub"])
-        ms = 0.78
-        for i, (mode, label) in enumerate(zip(MODES, ("same", "different", "complementary"))):
-            x = 8.2 + i * 1.15
-            for c, yy in enumerate((12.15, 11.3)):
-                ax = box(fig, x, yy, ms, ms)
-                ax.set_facecolor("none")
-                show(ax, data[0][1][0], *data_lohi[0])
-                over = grey.copy()
-                over[..., 3] = 0.93 * data_masks[p if active else 0][i][c][sl]
-                ax.imshow(over, origin="lower", interpolation="nearest")
-                frame_axes_plain(ax)
-            fig.text((x + ms / 2) / FIG_W, 11.17 / FIG_H, label, ha="center", va="top", fontsize=10, color=P["sub"])
+        # one sequence: a (C, T, H, W) cube, the front frame plays the sequence
+        kind, seq2, _ = data[0]
+        T = seq2.shape[1]
+        t_front = int(round(p / max(DATA_PICS - 1, 1) * (T - 1))) if active else 0
+        side, step, y, n_back = 1.15, 0.085, 11.5, 6
+        fig.text(2.45 / FIG_W, 13.37 / FIG_H, "One sequence is a 4D cube", ha="center", fontsize=11.5,
+                 fontweight="bold", color=P["text"])
+        fig.text(2.45 / FIG_W, 13.13 / FIG_H, f"(channels, time, height, width) = (2, {T}, {FOV}, {FOV})",
+                 ha="center", fontsize=10, color=P["sub"], family="monospace")
+        for c, x in enumerate((0.55, 2.75)):
+            ts = [(t_front + 5 * d) % T for d in range(n_back)]
+            stack(fig, x, y, side, [seq2[c][t] for t in ts], *data_lohi[c], step)
+            fig.text((x + side / 2) / FIG_W, (y - 0.1) / FIG_H, f"channel {c + 1} · {WAVELENGTHS[c]} µm",
+                     ha="center", va="top", fontsize=9.5, color=P["sub"])
+        x_arrow = 2.75 + side + 0.12
+        fig.add_artist(FancyArrowPatch(((x_arrow) / FIG_W, (y + 0.15) / FIG_H),
+                                       ((x_arrow + n_back * step + 0.25) / FIG_W, (y + 0.15 + n_back * step + 0.25)
+                                        / FIG_H), transform=fig.transFigure, arrowstyle="-|>", mutation_scale=12,
+                                       color=P["sub"], lw=1.2))
+        fig.text((x_arrow + 0.15) / FIG_W, (y - 0.02) / FIG_H, f"time\nframe {t_front + 1} of {T}", ha="left",
+                 va="top", fontsize=9.5, color=P["sub"], linespacing=1.3)
+        # many sequences, revealed row by row, then split by sequence
+        n_shown = len(gallery) if not active else min(len(gallery), round(len(gallery) * (p + 1) / (DATA_PICS - 2)))
+        split = (not active) or p >= DATA_PICS - 2
+        fig.text(8.75 / FIG_W, 13.37 / FIG_H, f"{N_SEQUENCES} sequences", ha="center", fontsize=11.5,
+                 fontweight="bold", color=P["text"])
+        if split:
+            fig.text(8.62 / FIG_W, 13.13 / FIG_H, f"training {100 - round(100 * VAL_FRAC)} %", ha="right",
+                     fontsize=10.5, fontweight="bold", color=P["accent_text"])
+            fig.text(8.75 / FIG_W, 13.13 / FIG_H, "·", ha="center", fontsize=10.5, color=P["sub"])
+            fig.text(8.88 / FIG_W, 13.13 / FIG_H, f"validation {round(100 * VAL_FRAC)} %", ha="left",
+                     fontsize=10.5, fontweight="bold", color=P["orange"])
+            fig.text(8.75 / FIG_W, 12.92 / FIG_H, "split by sequence, so validation stars are never seen in training",
+                     ha="center", fontsize=9.5, color=P["sub"])
+        cols, pitch_x, pitch_y, s_icon = 9, 0.63, 0.53, 0.4
+        for i in range(n_shown):
+            r, c = divmod(i, cols)
+            edge = (P["orange"] if i in val_icons else P["accent_text"]) if split else None
+            stack(fig, 5.35 + c * pitch_x, 12.25 - r * pitch_y, s_icon, gallery[i], *gal_lohi[i], 0.05, edge=edge,
+                  lw=0.8)
+        if n_shown == len(gallery):
+            fig.text((5.35 + cols * pitch_x + 0.05) / FIG_W, (12.25 - 2 * pitch_y + 0.22) / FIG_H,
+                     f"+ {N_SEQUENCES - len(gallery)}\nmore", ha="left", va="center", fontsize=10, color=P["sub"],
+                     linespacing=1.2)
         if not active:
             fade(fig, 11.08, 14.42)
 
@@ -434,8 +483,8 @@ def main():
         training_section(fig, j if phase == "train" else (0 if phase == "data" else len(epochs) - 1), phase == "train")
         inference_section(fig, k, show_fill, end, phase == "infer")
         if phase == "data":
-            note = ("Each observation is a sequence of frames of one star in 2 wavelength channels.\n"
-                    "Random masks hide parts of the frames, and those hidden pixels are what the network must predict.")
+            note = ("Each observation is a sequence of frames of one star in 2 wavelength channels, a 4D cube.\n"
+                    "The sequences are split into training and validation, whole sequences on each side.")
         elif phase == "train":
             note = ("The network learns to fill in hidden parts of frames from the rest of the sequence.\n"
                     "Speckle noise is structured, so it can be predicted.")
