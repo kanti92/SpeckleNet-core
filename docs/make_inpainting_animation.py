@@ -80,7 +80,7 @@ TRAIN_START_MS, TRAIN_MS, TRAIN_HOLD_MS = 2500, 1100, 4500
 DATA_PLAN = [(0, 0, False, 2500), (0, 0, False, 1500), (1, 0, False, 2300), (1, 0, False, 2300), (2, 0, False, 2300),
              (2, 0, False, 2300), (3, 0, False, 2600), (3, 0, False, 2600), (3, 6, False, 900), (3, 12, False, 900),
              (3, 18, False, 1200), (3, 18, True, 3500), (3, 18, True, 5000)]
-ARCHIVE_SIZE, N_SAMPLES = "we use several thousand observations of one instrument", "more than 500 000 training samples"
+ARCHIVE_SIZE, N_SAMPLES = "we use several thousand observations of one instrument", "more than 500 000 samples, one per frame"
 # sizes of the real data, shown in the labels: the archive frames are 301 x 301 px, the band-H training
 # samples are cropped to 192 x 192 px (the pictures here are computed on a 128 px crop to stay fast)
 OBS_PX, INPUT_PX = 301, 192
@@ -519,8 +519,8 @@ def main():
         # 7 channels of the sample below (the frame, and the median and spread of the other frames over time)
         if not active or p == len(DATA_PLAN) - 1:
             xc = 8.3
-            part_title(xc, "What does the model input look like?", f"one sample = {t_input.shape[0]} stacked images of {INPUT_PX} × "
-                       f"{INPUT_PX} px", N_SAMPLES)
+            part_title(xc, "What is in the training dataset?", N_SAMPLES,
+                       f"each one = the model input, {t_input.shape[0]} × {INPUT_PX} × {INPUT_PX} px")
             Tt, n_strip, s_strip, pitch = t_cube.shape[1], 7, 0.38, 0.46
             ts = np.linspace(0, Tt - 1, n_strip).round().astype(int)
             ts[n_strip // 2] = t_index
