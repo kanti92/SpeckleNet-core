@@ -80,7 +80,7 @@ TRAIN_START_MS, TRAIN_MS, TRAIN_HOLD_MS = 2500, 1100, 4500
 DATA_PLAN = [(0, 0, False, 2500), (0, 0, False, 1500), (1, 0, False, 2300), (1, 0, False, 2300), (2, 0, False, 2300),
              (2, 0, False, 2300), (3, 0, False, 2600), (3, 0, False, 2600), (3, 6, False, 900), (3, 12, False, 900),
              (3, 18, False, 1200), (3, 18, True, 3500), (3, 18, True, 5000)]
-ARCHIVE_SIZE, N_SAMPLES = "we use several thousand observations of one instrument", "more than 500 000 samples, one per frame"
+ARCHIVE_SIZE, N_SAMPLES = "we use several thousand observations of one instrument", "more than 500 000 samples"
 # sizes of the real data, shown in the labels: the archive frames are 301 x 301 px, the band-H training
 # samples are cropped to 192 x 192 px (the pictures here are computed on a 128 px crop to stay fast)
 OBS_PX, INPUT_PX = 301, 192
@@ -429,9 +429,13 @@ def main():
             frame_axes_plain(ax)
         return ax
 
+    picked = np.random.default_rng(SEED).choice(N_ICONS, 4, replace=False).tolist()
+    # the training icon of the top row nearest to part (c) is the observation that part (c) unfolds
+    link = max(i for i in range(6) if i not in picked)
+    gallery = list(gallery)
+    gallery[link] = t_cube[0, np.linspace(0, t_cube.shape[1] - 1, 3).round().astype(int)]
     gal_lohi = [(np.percentile(g[:, sl[0], sl[1]][:, field], 1), np.percentile(g[:, sl[0], sl[1]][:, field], 99.7))
                 for g in gallery]
-    picked = np.random.default_rng(SEED).choice(N_ICONS, 4, replace=False).tolist()
     val_icons, test_icons = set(picked[:2]), set(picked[2:])  # a few icons of each held-out set
 
     in_lohi = [(np.percentile(ch[sl][field], 1), np.percentile(ch[sl][field], 99.7)) for ch in t_input]
@@ -519,13 +523,13 @@ def main():
         # 7 channels of the sample below (the frame, and the median and spread of the other frames over time)
         if not active or p == len(DATA_PLAN) - 1:
             xc = 8.3
-            part_title(xc, "What is in the training dataset?", N_SAMPLES,
-                       f"each one = the model input, {t_input.shape[0]} × {INPUT_PX} × {INPUT_PX} px")
+            part_title(xc, "What is in the training dataset?", "each training observation gives one sample per frame",
+                       f"{N_SAMPLES}, each {t_input.shape[0]} × {INPUT_PX} × {INPUT_PX} px")
             Tt, n_strip, s_strip, pitch = t_cube.shape[1], 7, 0.38, 0.46
             ts = np.linspace(0, Tt - 1, n_strip).round().astype(int)
             ts[n_strip // 2] = t_index
             y_strip = 12.55
-            fig.text(xc / FIG_W, (y_strip + s_strip + 0.07) / FIG_H, "the same observation over time", ha="left",
+            fig.text(xc / FIG_W, (y_strip + s_strip + 0.07) / FIG_H, "one training observation over time", ha="left",
                      va="bottom", fontsize=8, color=P["sub"])
             for k, tk in enumerate(ts):
                 ax = box(fig, xc + k * pitch, y_strip, s_strip, s_strip)
@@ -534,6 +538,10 @@ def main():
                     ax.add_patch(plt.Circle((half, half), r_out - 1, fill=False, color=P["accent_text"], lw=2.0))
                 frame_axes_plain(ax)
             x_end = xc + (n_strip - 1) * pitch + s_strip
+            ix, iy = xb + (link % 6) * 0.55 + 0.36 + 2 * 0.045, 12.45 + 0.18 + 0.045
+            fig.add_artist(FancyArrowPatch((ix / FIG_W, iy / FIG_H), ((xc - 0.05) / FIG_W, (y_strip + s_strip / 2)
+                                           / FIG_H), transform=fig.transFigure, arrowstyle="-|>", mutation_scale=11,
+                                           color=P["accent_text"], lw=1.3, connectionstyle="arc3,rad=-0.25"))
             fig.add_artist(FancyArrowPatch((xc / FIG_W, (y_strip - 0.07) / FIG_H), (x_end / FIG_W,
                                            (y_strip - 0.07) / FIG_H), transform=fig.transFigure, arrowstyle="-|>",
                                            mutation_scale=9, color=P["sub"], lw=0.9))
