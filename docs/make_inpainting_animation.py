@@ -62,8 +62,8 @@ FIG_W, FIG_H = 12.0, 11.6  # inches
 FOV, SEED, FRAME = 128, 0, 0
 N_PASSES, CANDIDATES, SLOW = 24, 6, 3  # passes, draws per pass, passes shown in two steps (mask, then prediction)
 HIDDEN, EDGE, EMPTY, RING, STAR, TEXT = "#8d96a3", "#7fe3ff", "#eef0f3", "#7fe3ff", "#ffd84a", "#222222"
-SLOW_MS, FAST_MS, END_MS, HOLD_MS = 800, 180, 900, 5000
-TRAIN_MS, TRAIN_HOLD_MS = 450, 1800
+SLOW_MS, FAST_MS, END_MS, HOLD_MS = 1500, 350, 1500, 8000
+TRAIN_START_MS, TRAIN_MS, TRAIN_HOLD_MS = 4000, 1100, 4500
 MODES = {"shared": "same mask in both channels", "independent": "a different mask in each channel",
          "complementary": "complementary masks"}
 
@@ -354,7 +354,7 @@ def main():
     frames, durations = [], []
     for j in range(len(epochs)):
         frames.append(picture("train", j=j)), durations.append(TRAIN_MS)
-    durations[-1] = TRAIN_HOLD_MS
+    durations[0], durations[-1] = TRAIN_START_MS, TRAIN_HOLD_MS
     for k in range(n):
         if k < SLOW:
             frames.append(picture("infer", k=k)), durations.append(SLOW_MS)
