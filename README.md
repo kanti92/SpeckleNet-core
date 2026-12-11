@@ -8,9 +8,9 @@
 
 Self-supervised inpainting of the structured noise of telescope image sequences, so that what the network cannot predict is what was hidden in the noise. The method was presented at [In the Spirit of Lyot 6](https://www.youtube.com/watch?v=DTm-stt0hEs) (Caltech, February 2026) and at [On the shoulders of giants](https://indico.ict.inaf.it/event/3326/contributions/25209/) (Turin, March 2026).
 
-![A masked network predicts the hidden annuli of a frame, and the planet it cannot predict appears in the residuals](docs/figures/inpainting.gif)
+![Six fake planets of decreasing brightness appear one after another as SpeckleNet processes a real SPHERE sequence](docs/figures/detection.gif)
 
-*SpeckleNet on one frame of a synthetic sequence with two channels, which stand for the H2 and H3 bands. Masks of many shapes hide parts of the frame **(a)**, the same region in both channels, different regions or complementary ones, and a U-Net trained on other sequences predicts the hidden pixels **(b)**, until every pixel has been predicted several times without being seen. The planet cannot be predicted from its surroundings, so it is absent from the prediction and remains in the residual, the frame minus the prediction **(c)**.*
+*SpeckleNet on a real observation, a public SPHERE-IRDIS sequence from the ESO archive in the H2 and H3 bands, in which six fake planets were injected with contrasts from 1.2 × 10⁻⁴ down to 6 × 10⁻⁶ of the star. For every frame the network predicts the speckles, and the residual, the frame minus the prediction, keeps the planets. The large panel is the result so far, the residuals of the frames processed until then, rotated back so that the sky is aligned and averaged. The noise averages out as frames are added while the planets add up, so fainter planets appear later, first far from the star where the noise is lower. A planet is labelled with its contrast once its signal-to-noise ratio exceeds 5. The U-Net was trained on four other SPHERE sequences and then adapted to this one by test-time training, on a laptop.*
 
 ## Summary
 
@@ -32,6 +32,10 @@ A step-by-step introduction, with figures and animations, is in [A primer on hig
 SpeckleNet replaces only the first step, the model of the speckles, and keeps the rest of the procedure. Instead of fitting the model to the sequence under study, it trains a neural network on thousands of sequences of other stars, and it treats the task as **inpainting**. Part of a frame is hidden, annuli, arcs or patches, and the network reconstructs the hidden pixels from the visible ones and from the other frames of the sequence. The training data are the raw sequences themselves, so no labels are needed. A speckle field is structured and predictable from its context, so the network learns to reproduce it. A planet is an isolated blob unrelated to its surroundings, so the network cannot reproduce it and it is left behind in the residual, the frame minus the prediction. At inference, successive masks cover the whole frame, so that every pixel is predicted by a network that never saw it.
 
 Two things make this harder than ordinary image inpainting. The planet is up to a million times fainter than the texture, so the reconstruction must be unbiased down to the level of the photon noise, which is why the loss is measured in units of that noise and why the prediction at each pixel is averaged over several masks. And the texture is not fixed, it evolves slowly from frame to frame, so the neighbouring frames carry information and the networks receive them, as extra channels or through attention over the sequence.
+
+![A masked network predicts the hidden annuli of a frame, and the planet it cannot predict appears in the residuals](docs/figures/inpainting.gif)
+
+*SpeckleNet on one frame of a synthetic sequence with two channels, which stand for the H2 and H3 bands. Masks of many shapes hide parts of the frame **(a)**, the same region in both channels, different regions or complementary ones, and a U-Net trained on other sequences predicts the hidden pixels **(b)**, until every pixel has been predicted several times without being seen. The planet cannot be predicted from its surroundings, so it is absent from the prediction and remains in the residual, the frame minus the prediction **(c)**.*
 
 ![The input channels of the network, the masked U-Net, its prediction of the hidden pixels and the loss](docs/figures/model_inputs.png)
 
