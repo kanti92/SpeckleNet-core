@@ -76,10 +76,12 @@ P = dict(THEMES["light"])
 SLOW_MS, FAST_MS, END_MS, HOLD_MS = 1500, 350, 1500, 8000
 TRAIN_START_MS, TRAIN_MS, TRAIN_HOLD_MS = 2500, 1100, 4500
 # the first section, picture by picture: (labels on the sequence shown up to, icons shown, split shown, ms)
+# (the labels stay once shown, and the animation plays once and stops on its last picture, where everything is visible)
 DATA_PLAN = [(0, 0, False, 2500), (0, 0, False, 1500), (1, 0, False, 2300), (1, 0, False, 2300), (2, 0, False, 2300),
-             (2, 0, False, 2300), (3, 0, False, 2600), (3, 0, False, 2600), (-1, 9, False, 900), (-1, 18, False, 900),
-             (-1, 27, False, 1200), (-1, 27, True, 2500), (-1, 27, True, 4000)]
-N_SEQUENCES, VAL_FRAC, N_ICONS = 945, 0.1, 27  # the H-band dataset of SpeckleNet; icons drawn in the first section
+             (2, 0, False, 2300), (3, 0, False, 2600), (3, 0, False, 2600), (3, 9, False, 900), (3, 18, False, 900),
+             (3, 27, False, 1200), (3, 27, True, 2500), (3, 27, True, 4000)]
+DATASET_SEQUENCES, DATASET_SAMPLES = "more than 2000 sequences", "more than 500 000 training samples"
+VAL_FRAC, N_ICONS = 0.1, 27  # the share of sequences kept for validation; icons drawn in the first section
 MODES = {"shared": "same mask in both channels", "independent": "a different mask in each channel",
          "complementary": "complementary masks"}
 
@@ -435,7 +437,7 @@ def main():
         # one sequence: a (C, T, H, W) cube, the front frame plays the sequence
         kind, seq2, _ = data[0]
         T = seq2.shape[1]
-        level, n_shown, split, _ = DATA_PLAN[p] if active else (-1, len(gallery), True, 0)
+        level, n_shown, split, _ = DATA_PLAN[p] if active else (3, len(gallery), True, 0)
         t_front = int(round(p / (len(DATA_PLAN) - 1) * (T - 1))) if active else 0
         side, step, y, n_back, x0 = 1.45, 0.08, 11.4, 6, 0.5
         fig.text(0.4 / FIG_W, 13.72 / FIG_H, "A telescope observation", ha="left", fontsize=11.5,
@@ -484,25 +486,24 @@ def main():
                                            color=colour, lw=1.3, connectionstyle="arc3,rad=0.12", zorder=30))
         # many sequences, revealed row by row, then split by sequence
         if n_shown:
-            fig.text(8.85 / FIG_W, 13.37 / FIG_H, f"The training set · {N_SEQUENCES} sequences", ha="center", fontsize=11.5,
+            fig.text(8.85 / FIG_W, 13.37 / FIG_H, f"The training set · {DATASET_SEQUENCES}", ha="center", fontsize=11.5,
                      fontweight="bold", color=P["text"])
+            fig.text(8.85 / FIG_W, 13.14 / FIG_H, f"({DATASET_SAMPLES})", ha="center", fontsize=10, color=P["sub"])
         if split:
-            fig.text(8.72 / FIG_W, 13.13 / FIG_H, f"training {100 - round(100 * VAL_FRAC)} %", ha="right",
+            fig.text(8.72 / FIG_W, 12.9 / FIG_H, f"training {100 - round(100 * VAL_FRAC)} %", ha="right",
                      fontsize=10.5, fontweight="bold", color=P["accent_text"])
-            fig.text(8.85 / FIG_W, 13.13 / FIG_H, "·", ha="center", fontsize=10.5, color=P["sub"])
-            fig.text(8.98 / FIG_W, 13.13 / FIG_H, f"validation {round(100 * VAL_FRAC)} %", ha="left",
+            fig.text(8.85 / FIG_W, 12.9 / FIG_H, "·", ha="center", fontsize=10.5, color=P["sub"])
+            fig.text(8.98 / FIG_W, 12.9 / FIG_H, f"validation {round(100 * VAL_FRAC)} %", ha="left",
                      fontsize=10.5, fontweight="bold", color=P["orange"])
-            fig.text(8.85 / FIG_W, 12.92 / FIG_H, "split by sequence, so validation stars are never seen in training",
-                     ha="center", fontsize=9.5, color=P["sub"])
         cols, pitch_x, pitch_y, s_icon = 9, 0.6, 0.53, 0.4
         for i in range(n_shown):
             r, c = divmod(i, cols)
             edge = (P["orange"] if i in val_icons else P["accent_text"]) if split else None
-            stack(fig, 5.75 + c * pitch_x, 12.25 - r * pitch_y, s_icon, gallery[i], *gal_lohi[i], 0.05, edge=edge,
+            stack(fig, 5.55 + c * pitch_x, 12.25 - r * pitch_y, s_icon, gallery[i], *gal_lohi[i], 0.05, edge=edge,
                   lw=0.8)
-        if n_shown == len(gallery) and level < 0:
-            fig.text((5.75 + cols * pitch_x + 0.02) / FIG_W, (12.25 - 2 * pitch_y + 0.22) / FIG_H,
-                     f"+ {N_SEQUENCES - len(gallery)}\nmore", ha="left", va="center", fontsize=10, color=P["sub"],
+        if n_shown == len(gallery):
+            fig.text((5.55 + cols * pitch_x + 0.02) / FIG_W, (12.25 - 2 * pitch_y + 0.22) / FIG_H,
+                     "and many\nmore", ha="left", va="center", fontsize=10, color=P["sub"],
                      linespacing=1.2)
         if not active:
             fade(fig, 11.08, 14.42)
@@ -520,7 +521,7 @@ def main():
                 card(fig, y0, y1)
             training_section(fig, j if phase == "train" else len(epochs) - 1, phase == "train")
             inference_section(fig, k, show_fill, end, phase == "infer")
-        if phase == "data" and DATA_PLAN[p][0] >= 0:
+        if phase == "data" and DATA_PLAN[p][1] == 0:
             note = ("One observation of one star, a sequence of frames in 2 wavelength channels.\n"
                     "It holds no labels, nobody knows where the planets are.")
         elif phase == "data":
@@ -581,7 +582,8 @@ def main():
         im.putpalette(palette.getpalette())
         q.append(im)
     out_path = Path(args.out)
-    q[0].save(out_path, save_all=True, append_images=q[1:], duration=durations, loop=0, optimize=True)
+    loop = {} if args.part == "dataset" else {"loop": 0}  # the first section plays once and stays on its end
+    q[0].save(out_path, save_all=True, append_images=q[1:], duration=durations, optimize=True, **loop)
     print(out_path, f"{out_path.stat().st_size / 1e6:.2f} MB", len(frames), "pictures", n, "passes")
 
 
