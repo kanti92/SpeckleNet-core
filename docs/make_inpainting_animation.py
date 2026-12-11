@@ -1,15 +1,14 @@
 """Animation at the top of the README: SpeckleNet inpaints one frame of a real sequence, in two channels.
 
-The sequence is a public SPHERE-IRDIS observation in the H2 and H3 bands from the ESO archive, reduced by the SPHERE
-Data Center, cropped to 128 px and cleaned with ``Cleaner``. A fake planet with a contrast of 3e-4 at 430 mas is
-injected in it with ``evaluation.inject``, bright enough to stand out in the residual of a single frame (about 15 times
-the noise of its annulus), and away from a faint point-like structure already present in the data at about 270 mas,
-which is left untouched and not marked. The masked U-Net is a prior trained with ``specklenet train`` on four other SPHERE sequences (three for
-training, one for validation) that are not distributed with this repository, on the Mac GPU in ten minutes, with
-annular masks drawn the same in both channels, independently or in complementary regions. With ``--ttt`` it is then
-adapted to the sequence shown (``training.adapt``, all parameters, up to 1200 steps, stopped by the loss on the
-held-out half of the frames), which the animation of the README uses; the prior alone misses the wind-driven halo of
-this sequence, which none of its training sequences shows.
+The sequence is a SPHERE-IRDIS observation in the H2 and H3 bands from the ESO archive (160 frames, 82 degrees of
+field rotation, taken without the waffle spots that mark the star), reduced by the SPHERE Data Center, cropped to
+128 px and cleaned with ``Cleaner``. A fake planet with a contrast of 3e-4 at 430 mas is injected in it with
+``evaluation.inject``, bright enough to stand out in the residual of a single frame. The masked U-Net is a prior
+trained with ``specklenet train`` on four other SPHERE sequences (three for training, one for validation) that are not
+distributed with this repository, on the Mac GPU in ten minutes, with annular masks drawn the same in both channels,
+independently or in complementary regions. With ``--ttt`` it is then adapted to the sequence shown
+(``training.adapt``, all parameters, up to 1200 steps, stopped by the loss on the held-out half of the frames), which
+the animation of the README uses.
 
 The network inpaints the first frame pass by pass, in both channels. At every pass a mask drawn by ``MaskSampler``
 with the geometry of the training (annuli hiding half of the field at a random radial offset, the same annuli in both

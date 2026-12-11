@@ -10,7 +10,7 @@ Self-supervised inpainting of the structured noise of telescope image sequences,
 
 ![A masked network inpaints one frame of a real SPHERE sequence in two channels, and the planet it cannot predict remains in the residual](docs/figures/inpainting.gif)
 
-*SpeckleNet on a real observation, a public SPHERE-IRDIS sequence from the ESO archive in two channels, the H2 and H3 bands, in which one fake planet 3 × 10⁻⁴ times as bright as the star was injected at 0.43″. Masks hide parts of the frame **(a)**, the same annuli in both channels, different ones or complementary ones, and the network predicts the hidden pixels **(b)** until every pixel has been predicted several times without being seen. The planet cannot be predicted from its surroundings, so it remains in the residual, the frame minus the prediction **(c)**. The U-Net was trained on four other SPHERE sequences and adapted to this one by test-time training, on a laptop.*
+*SpeckleNet on a real observation, a SPHERE-IRDIS sequence from the ESO archive in two channels, the H2 and H3 bands, in which one fake planet 3 × 10⁻⁴ times as bright as the star was injected at 0.43″. Masks hide parts of the frame **(a)**, the same annuli in both channels, different ones or complementary ones, and the network predicts the hidden pixels **(b)** until every pixel has been predicted several times without being seen. The planet cannot be predicted from its surroundings, so it remains in the residual, the frame minus the prediction **(c)**. The U-Net was trained on four other SPHERE sequences and adapted to this one by test-time training, on a laptop.*
 
 ## Summary
 
