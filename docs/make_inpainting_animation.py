@@ -60,7 +60,7 @@ OUT = DOCS / "figures" / "inpainting.gif"
 PLANETS = [(430, 120, 1e-4)]
 BANDS, WAVELENGTHS = ("H2", "H3"), (1.59, 1.67)  # micron
 FIG_W, FIG_H, DPI = 12.0, 14.9, 80  # inches
-CROP = {"dataset": (14.5, 10.3), "model": (11.62, 0.0)}  # the rows of the figure kept by each part, in inches
+CROP = {"dataset": (14.5, 10.95), "model": (11.62, 0.0)}  # the rows of the figure kept by each part, in inches
 FOV, SEED, FRAME = 128, 0, 0
 N_PASSES, CANDIDATES, SLOW = 24, 6, 3  # passes, draws per pass, passes shown in two steps (mask, then prediction)
 EDGE, RING, STAR = "#7fe3ff", "#7fe3ff", "#ffd84a"
@@ -80,7 +80,7 @@ TRAIN_START_MS, TRAIN_MS, TRAIN_HOLD_MS = 2500, 1100, 4500
 DATA_PLAN = [(0, 0, False, 2500), (0, 0, False, 1500), (1, 0, False, 2300), (1, 0, False, 2300), (2, 0, False, 2300),
              (2, 0, False, 2300), (3, 0, False, 2600), (3, 0, False, 2600), (3, 6, False, 900), (3, 12, False, 900),
              (3, 18, False, 1200), (3, 18, True, 3500), (3, 18, True, 5000)]
-ARCHIVE_SIZE, N_SAMPLES = "several thousand observations from one instrument", "more than 500 000 training samples"
+ARCHIVE_SIZE, N_SAMPLES = "we use several thousand observations of one instrument", "more than 500 000 training samples"
 # sizes of the real data, shown in the labels: the archive frames are 301 x 301 px, the band-H training
 # samples are cropped to 192 x 192 px (the pictures here are computed on a 128 px crop to stay fast)
 OBS_PX, INPUT_PX = 301, 192
@@ -453,7 +453,7 @@ def main():
 
         # (a) one observation: a (C, T, H, W) cube, the front frame plays the sequence
         side, step, y, n_back, x0 = 1.3, 0.07, 11.45, 6, 0.4
-        part_title(0.4, "A telescope observation", "a 4D cube (channels, time, height, width)",
+        part_title(0.4, "What does a telescope observation look like?", "a 4D cube (channels, time, height, width)",
                    f"= (2, {T}, {OBS_PX}, {OBS_PX})")
         ts = [(t_front + 5 * d) % T for d in range(n_back)]
         front = stack(fig, x0, y, side, [seq2[0][t] for t in ts], *data_lohi[0], step)
@@ -496,7 +496,7 @@ def main():
         # (b) many observations, revealed row by row, then split by sequence
         xb = 4.45
         if n_shown:
-            part_title(xb, "Observation archive", ARCHIVE_SIZE, "split by observation")
+            part_title(xb, "How do we build the dataset?", ARCHIVE_SIZE, "split by observation")
         if split:
             fig.text(xb / FIG_W, 13.1 / FIG_H, f"training {100 - round(100 * VAL_FRAC)} %", ha="left", fontsize=9,
                      fontweight="bold", color=P["accent_text"])
@@ -519,7 +519,7 @@ def main():
         # 7 channels of the sample below (the frame, and the median and spread of the other frames over time)
         if not active or p == len(DATA_PLAN) - 1:
             xc = 8.3
-            part_title(xc, "The model input", f"one sample = {t_input.shape[0]} stacked images of {INPUT_PX} × "
+            part_title(xc, "What does the model input look like?", f"one sample = {t_input.shape[0]} stacked images of {INPUT_PX} × "
                        f"{INPUT_PX} px", N_SAMPLES)
             Tt, n_strip, s_strip, pitch = t_cube.shape[1], 7, 0.38, 0.46
             ts = np.linspace(0, Tt - 1, n_strip).round().astype(int)
@@ -574,16 +574,8 @@ def main():
                 card(fig, y0, y1)
             training_section(fig, j if phase == "train" else len(epochs) - 1, phase == "train")
             inference_section(fig, k, show_fill, end, phase == "infer")
-        if phase == "data" and DATA_PLAN[p][1] == 0:
-            note = ("One observation of one star, a sequence of frames in 2 wavelength channels.\n"
-                    "It holds no labels, nobody knows where the planets are.")
-        elif phase == "data" and p == len(DATA_PLAN) - 1:
-            note = ("The observations are split into training, validation and test, whole observations in each.\n"
-                    "Each sample is one frame plus the median and spread over time of the frames where a planet would "
-                    "have moved (7 = their share).")
-        elif phase == "data":
-            note = ("Each observation is a sequence of frames of one star in 2 wavelength channels, a 4D cube.\n"
-                    "The observations are split into training, validation and test, whole observations in each.")
+        if phase == "data":
+            note = None  # the dataset part carries no caption
         elif phase == "train":
             note = ("The network learns to fill in hidden parts of frames from the rest of the sequence.\n"
                     "Speckle noise is structured, so it can be predicted.")
@@ -597,8 +589,9 @@ def main():
                      f"every pixel predicted, {masks[: k + 1].sum(0)[:, valid].mean():.1f} times on average")
             note = f"Pass {k + 1} of {n}  ·  {names[k]}\n{state}"
         note_y = 10.38 if args.part == "dataset" else 0.08
-        fig.text(0.5, note_y / FIG_H, note, ha="center", va="bottom", fontsize=11.5, color=P["text2"],
-                 linespacing=1.45)
+        if note:
+            fig.text(0.5, note_y / FIG_H, note, ha="center", va="bottom", fontsize=11.5, color=P["text2"],
+                     linespacing=1.45)
         fig.canvas.draw()
         im = Image.fromarray(np.asarray(fig.canvas.buffer_rgba())[..., :3].copy())
         plt.close(fig)
