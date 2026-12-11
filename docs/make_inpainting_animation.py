@@ -434,71 +434,71 @@ def main():
         T = seq2.shape[1]
         level, n_shown, split, _ = DATA_PLAN[p] if active else (-1, len(gallery), True, 0)
         t_front = int(round(p / (len(DATA_PLAN) - 1) * (T - 1))) if active else 0
-        side, step, y, n_back = 1.15, 0.085, 11.5, 6
-        fig.text(2.45 / FIG_W, 13.37 / FIG_H, "One sequence is a 4D cube", ha="center", fontsize=11.5,
+        side, step, y, n_back, x0 = 1.45, 0.08, 11.4, 6, 0.5
+        fig.text(0.4 / FIG_W, 13.72 / FIG_H, "One sequence is a 4D cube", ha="left", fontsize=11.5,
                  fontweight="bold", color=P["text"])
-        fig.text(2.45 / FIG_W, 13.13 / FIG_H, f"(channels, time, height, width) = (2, {T}, {FOV}, {FOV})",
-                 ha="center", fontsize=10, color=P["sub"], family="monospace")
-        for c, x in enumerate((0.55, 2.75)):
-            ts = [(t_front + 5 * d) % T for d in range(n_back)]
-            front = stack(fig, x, y, side, [seq2[c][t] for t in ts], *data_lohi[c], step)
-            fig.text((x + side / 2) / FIG_W, (y - 0.1) / FIG_H, f"channel {c + 1} · {WAVELENGTHS[c]} µm",
-                     ha="center", va="top", fontsize=9.5, color=P["sub"])
-        x_arrow = 2.75 + side + 0.12
-        fig.add_artist(FancyArrowPatch(((x_arrow) / FIG_W, (y + 0.15) / FIG_H),
-                                       ((x_arrow + n_back * step + 0.25) / FIG_W, (y + 0.15 + n_back * step + 0.25)
-                                        / FIG_H), transform=fig.transFigure, arrowstyle="-|>", mutation_scale=12,
-                                       color=P["sub"], lw=1.2))
-        fig.text((x_arrow + 0.15) / FIG_W, (y - 0.02) / FIG_H, f"time\nframe {t_front + 1} of {T}", ha="left",
-                 va="top", fontsize=9.5, color=P["sub"], linespacing=1.3)
-        # what is in a frame, told one label after the other on the front frame of channel 2
+        fig.text(0.4 / FIG_W, 13.5 / FIG_H, f"(channels, time, height, width) = (2, {T}, {FOV}, {FOV})",
+                 ha="left", fontsize=9.5, color=P["sub"], family="monospace")
+        ts = [(t_front + 5 * d) % T for d in range(n_back)]
+        front = stack(fig, x0, y, side, [seq2[0][t] for t in ts], *data_lohi[0], step)
+        fig.text(0.4 / FIG_W, (y - 0.08) / FIG_H, f"channel 1 of 2 · {WAVELENGTHS[0]} µm", ha="left",
+                 va="top", fontsize=9.5, color=P["sub"])
+        x_arrow = x0 + side + 0.08
+        fig.add_artist(FancyArrowPatch((x_arrow / FIG_W, (y + 0.05) / FIG_H),
+                                       ((x_arrow + 0.45) / FIG_W, (y + 0.5) / FIG_H), transform=fig.transFigure,
+                                       arrowstyle="-|>", mutation_scale=11, color=P["sub"], lw=1.1))
+        fig.text((x_arrow + 0.1) / FIG_W, (y - 0.08) / FIG_H, f"time · frame {t_front + 1} of {T}", ha="left",
+                 va="top", fontsize=9.5, color=P["sub"])
+
+        # what is in a frame, told one label after the other on the front frame
         def at(px, py):  # a pixel of that frame, in inches on the figure
-            return 2.75 + (px + 0.5) / (2 * half + 1) * side, y + (py + 0.5) / (2 * half + 1) * side
+            return x0 + (px + 0.5) / (2 * half + 1) * side, y + (py + 0.5) / (2 * half + 1) * side
 
         guesses = [(half + 0.7 * r_out * np.cos(np.radians(a)), half + 0.7 * r_out * np.sin(np.radians(a)))
                    for a in (150, 255, 345)]
-        labels = (("The star", "at the centre, dimmed by a coronagraph", (half, half)),
-                  ("Speckle noise", "starlight scattered by the atmosphere and the optics, it changes in time",
+        labels = (("The star", "at the centre, dimmed\nby a coronagraph", (half, half)),
+                  ("Speckle noise", "starlight scattered by the atmosphere\nand the optics, it changes in time",
                    (half + 0.45 * r_out * np.cos(np.radians(25)), half + 0.45 * r_out * np.sin(np.radians(25)))),
-                  ("A planet?", "it could be anywhere in the field of view, hidden in the noise", guesses[2]))
+                  ("A planet?", "it could be anywhere in the field\nof view, hidden in the noise", guesses[2]))
         if level >= 1:
-            front.plot([half], [half], marker="*", ms=12, color=STAR, mec="#333", mew=0.8, zorder=5)
+            front.plot([half], [half], marker="*", ms=13, color=STAR, mec="#333", mew=0.8, zorder=5)
         if level >= 3:
             for gx, gy in guesses:
                 front.add_patch(plt.Circle((gx, gy), 2.2 * adi.fwhm, fill=False, color=RING, lw=1.3, ls="--"))
-                front.text(gx, gy, "?", color=RING, ha="center", va="center", fontsize=9, fontweight="bold")
+                front.text(gx, gy, "?", color=RING, ha="center", va="center", fontsize=9.5, fontweight="bold")
         for i, (bold, sub, (px, py)) in enumerate(labels):
             if level < i + 1:
                 continue
-            ty = 12.95 - i * 0.62
-            fig.text(5.15 / FIG_W, (ty + 0.1) / FIG_H, bold, ha="left", va="center", fontsize=11, fontweight="bold",
-                     color=P["planet"] if i == 2 else P["text"])
-            fig.text(5.15 / FIG_W, (ty - 0.13) / FIG_H, sub, ha="left", va="center", fontsize=10, color=P["sub"])
+            ty = 13.2 - i * 0.68
+            colour = P["planet"] if i == 2 else P["text"]
+            fig.text(3.05 / FIG_W, (ty + 0.12) / FIG_H, bold, ha="left", va="center", fontsize=11, fontweight="bold",
+                     color=colour)
+            fig.text(3.05 / FIG_W, (ty - 0.18) / FIG_H, sub, ha="left", va="center", fontsize=9.5, color=P["sub"],
+                     linespacing=1.25)
             tx, tyy = at(px, py)
-            fig.add_artist(FancyArrowPatch((5.05 / FIG_W, ty / FIG_H), (tx / FIG_W, tyy / FIG_H),
+            fig.add_artist(FancyArrowPatch((2.97 / FIG_W, (ty + 0.12) / FIG_H), (tx / FIG_W, tyy / FIG_H),
                                            transform=fig.transFigure, arrowstyle="-|>", mutation_scale=13,
-                                           color=P["planet"] if i == 2 else P["text"], lw=1.3,
-                                           connectionstyle="arc3,rad=0.15", zorder=30))
+                                           color=colour, lw=1.3, connectionstyle="arc3,rad=0.12", zorder=30))
         # many sequences, revealed row by row, then split by sequence
         if n_shown:
-            fig.text(8.75 / FIG_W, 13.37 / FIG_H, f"{N_SEQUENCES} sequences", ha="center", fontsize=11.5,
+            fig.text(8.85 / FIG_W, 13.37 / FIG_H, f"{N_SEQUENCES} sequences", ha="center", fontsize=11.5,
                      fontweight="bold", color=P["text"])
         if split:
-            fig.text(8.62 / FIG_W, 13.13 / FIG_H, f"training {100 - round(100 * VAL_FRAC)} %", ha="right",
+            fig.text(8.72 / FIG_W, 13.13 / FIG_H, f"training {100 - round(100 * VAL_FRAC)} %", ha="right",
                      fontsize=10.5, fontweight="bold", color=P["accent_text"])
-            fig.text(8.75 / FIG_W, 13.13 / FIG_H, "·", ha="center", fontsize=10.5, color=P["sub"])
-            fig.text(8.88 / FIG_W, 13.13 / FIG_H, f"validation {round(100 * VAL_FRAC)} %", ha="left",
+            fig.text(8.85 / FIG_W, 13.13 / FIG_H, "·", ha="center", fontsize=10.5, color=P["sub"])
+            fig.text(8.98 / FIG_W, 13.13 / FIG_H, f"validation {round(100 * VAL_FRAC)} %", ha="left",
                      fontsize=10.5, fontweight="bold", color=P["orange"])
-            fig.text(8.75 / FIG_W, 12.92 / FIG_H, "split by sequence, so validation stars are never seen in training",
+            fig.text(8.85 / FIG_W, 12.92 / FIG_H, "split by sequence, so validation stars are never seen in training",
                      ha="center", fontsize=9.5, color=P["sub"])
-        cols, pitch_x, pitch_y, s_icon = 9, 0.63, 0.53, 0.4
+        cols, pitch_x, pitch_y, s_icon = 9, 0.6, 0.53, 0.4
         for i in range(n_shown):
             r, c = divmod(i, cols)
             edge = (P["orange"] if i in val_icons else P["accent_text"]) if split else None
-            stack(fig, 5.35 + c * pitch_x, 12.25 - r * pitch_y, s_icon, gallery[i], *gal_lohi[i], 0.05, edge=edge,
+            stack(fig, 5.75 + c * pitch_x, 12.25 - r * pitch_y, s_icon, gallery[i], *gal_lohi[i], 0.05, edge=edge,
                   lw=0.8)
         if n_shown == len(gallery) and level < 0:
-            fig.text((5.35 + cols * pitch_x + 0.05) / FIG_W, (12.25 - 2 * pitch_y + 0.22) / FIG_H,
+            fig.text((5.75 + cols * pitch_x + 0.02) / FIG_W, (12.25 - 2 * pitch_y + 0.22) / FIG_H,
                      f"+ {N_SEQUENCES - len(gallery)}\nmore", ha="left", va="center", fontsize=10, color=P["sub"],
                      linespacing=1.2)
         if not active:
