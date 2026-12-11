@@ -1,7 +1,14 @@
 """Figure of the README: what the network receives and what it returns.
 
-The thumbnails are real, taken from the masked U-Net of ``make_inpainting_animation.py`` (``demo_run/run_mixed``,
-trained on the synthetic sequences of ``notebooks/01_end_to_end_synthetic.ipynb``) and from its synthetic sequence. The
+The thumbnails are real, taken from a masked U-Net trained on the synthetic sequences of
+``notebooks/01_end_to_end_synthetic.ipynb`` (which must have been executed first, it writes ``notebooks/demo_run``)
+with masks drawn the same in both channels, independently or in complementary regions with equal probability::
+
+    specklenet train --config demo_run/config_mixed.json    # from the notebook folder
+
+``config_mixed.json`` is the ``config.json`` of the notebook with ``mask.band_mode = "mixed"``,
+``mask.band_probs = {"shared": 1, "independent": 1, "complementary": 1}`` and ``run_dir = "demo_run/run_mixed"``.
+The thumbnails come from a synthetic sequence generated with the same settings. The
 input of every network of the package follows the contract of ``models/base.py``: the bands with the hidden
 pixels replaced by a learned token, one mask channel per band, and the context channels of
 ``data/context.py``, the median and the spread of every pixel over the other frames of the sequence in which the

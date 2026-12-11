@@ -33,10 +33,6 @@ SpeckleNet replaces only the first step, the model of the speckles, and keeps th
 
 Two things make this harder than ordinary image inpainting. The planet is up to a million times fainter than the texture, so the reconstruction must be unbiased down to the level of the photon noise, which is why the loss is measured in units of that noise and why the prediction at each pixel is averaged over several masks. And the texture is not fixed, it evolves slowly from frame to frame, so the neighbouring frames carry information and the networks receive them, as extra channels or through attention over the sequence.
 
-![A masked network predicts the hidden annuli of a frame, and the planet it cannot predict appears in the residuals](docs/figures/inpainting.gif)
-
-*SpeckleNet on one frame of a synthetic sequence with two channels, which stand for the H2 and H3 bands. Masks of many shapes hide parts of the frame **(a)**, the same region in both channels, different regions or complementary ones, and a U-Net trained on other sequences predicts the hidden pixels **(b)**, until every pixel has been predicted several times without being seen. The planet cannot be predicted from its surroundings, so it is absent from the prediction and remains in the residual, the frame minus the prediction **(c)**.*
-
 ![The input channels of the network, the masked U-Net, its prediction of the hidden pixels and the loss](docs/figures/model_inputs.png)
 
 *What every network of the package receives and returns, drawn with the real channels of the synthetic example. The two image channels with the hidden pixels replaced by a learned token, one mask per channel and five context channels computed from the rest of the sequence go through the network, which predicts the hidden pixels. The loss is computed on those pixels only.*
