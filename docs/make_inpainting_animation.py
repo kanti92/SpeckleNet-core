@@ -171,11 +171,11 @@ def main():
     def picture(k, show_fill, end=False):
         """Pass ``k`` with its mask; ``show_fill`` adds its prediction; ``end`` is the closing picture."""
         mean, res, filled = states[k] if show_fill else (states[k - 1] if k > 0 else (None, None, None))
-        fig = plt.figure(figsize=(12.0, 7.6), dpi=88)
+        fig = plt.figure(figsize=(12.0, 8.3), dpi=88)
         fig.patch.set_facecolor("white")
-        w, gap, left, h, bottoms = 0.26, 0.07, 0.06, 0.385, (0.505, 0.1)
+        w, gap, left, h, bottoms = 0.26, 0.07, 0.06, 0.352, (0.462, 0.092)
         titles = (("(a) Telescope observation of a star", "speckle noise + hidden planet"),
-                  ("(b) Neural network prediction", "only speckle noise"), ("(c) Residual", "planet revealed"))
+                  ("(b) The network fills in the hidden parts", "only speckle noise"), ("(c) Residual", "planet revealed"))
         for c, bottom in enumerate(bottoms):
             axes = [fig.add_axes((left + i * (w + gap), bottom, w, h)) for i in range(3)]
             for i, sym in enumerate(("−", "=")):
@@ -193,6 +193,8 @@ def main():
                 over[..., 3] = 0.93 * hidden
                 axes[0].imshow(over, origin="lower", interpolation="nearest")
                 axes[0].contour(hidden.astype(float), levels=[0.5], colors=EDGE, linewidths=0.8)
+                if show_fill:  # the region just filled in by the network
+                    axes[1].contour(hidden.astype(float), levels=[0.5], colors=EDGE, linewidths=0.8, zorder=4)
             for ax in axes[1:]:
                 ax.imshow(empty, origin="lower", interpolation="nearest")
             if mean is not None:
@@ -211,14 +213,16 @@ def main():
                 ax.plot([half], [half], marker="*", ms=16, color=STAR, mec="#333", mew=0.8, zorder=5)
                 if c == 0:
                     x0 = left + i * (w + gap) + w / 2
-                    fig.text(x0, bottom + h + 0.058, titles[i][0], ha="center", fontsize=12.5, fontweight="bold",
+                    fig.text(x0, bottom + h + 0.053, titles[i][0], ha="center", fontsize=12.5, fontweight="bold",
                              color=TEXT)
-                    fig.text(x0, bottom + h + 0.022, titles[i][1], ha="center", fontsize=11.5, color="#555")
+                    fig.text(x0, bottom + h + 0.02, titles[i][1], ha="center", fontsize=11.5, color="#555")
             if end:
                 for x, y, contrast in planets:
                     axes[2].add_patch(plt.Circle((x, y), ring, fill=False, color=RING, lw=2.0))
                     axes[2].text(x, y + ring + 1.5, "planet", color="white", ha="center", va="bottom", fontsize=12,
                                  fontweight="bold", path_effects=[withStroke(linewidth=2.6, foreground="#222")])
+        fig.text(0.5, 0.955, "Inpainting  ·  parts of the image are hidden (grey) and the network fills them in from "
+                 "what it can still see", ha="center", va="center", fontsize=13.5, color=TEXT)
         if end:
             note = ("The planet cannot be predicted from its surroundings, so it remains in the residual.\n"
                     f"Circle: a fake planet {contrast_text(PLANETS[0][2])} times as bright as the star, injected at "
@@ -227,7 +231,7 @@ def main():
             cov = 100.0 * (states[k][2] & valid).sum() / (2 * valid.sum())
             state = (f"{cov:.0f} % of the pixels predicted" if cov < 100 else
                      f"every pixel predicted, {masks[: k + 1].sum(0)[:, valid].mean():.1f} times on average")
-            note = f"Mask {k + 1} of {n}  ·  {names[k]}\n{state}"
+            note = f"Pass {k + 1} of {n}  ·  {names[k]}\n{state}"
         fig.text(0.5, 0.012, note, ha="center", va="bottom", fontsize=12, color="#333", linespacing=1.5)
         fig.canvas.draw()
         im = Image.fromarray(np.asarray(fig.canvas.buffer_rgba())[..., :3].copy())
