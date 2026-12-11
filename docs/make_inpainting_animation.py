@@ -25,7 +25,7 @@ predicted yet is kept, so that the whole field is covered early and the later pa
 picture marks the injected planet in the residual of the frame.
 
     PYTORCH_ENABLE_MPS_FALLBACK=1 python docs/make_inpainting_animation.py --cube SPHERE_FOLDER --run RUN_DIR --ttt \\
-        --device mps --cache adapted.npz --train-run SNAPSHOT_RUN_DIR --train-data DATASET_H5
+        --device mps --cache adapted.npz --train-run SNAPSHOT_RUN_DIR --train-data DATASET_H5 [--theme dark --out docs/figures/inpainting_dark.gif]
 """
 
 import argparse
@@ -39,6 +39,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 from matplotlib.colors import to_rgb  # noqa: E402
+from matplotlib.patches import FancyBboxPatch  # noqa: E402
 from matplotlib.patheffects import withStroke  # noqa: E402
 from PIL import Image  # noqa: E402
 from scipy.spatial import cKDTree  # noqa: E402
@@ -61,7 +62,16 @@ BANDS, WAVELENGTHS = ("H2", "H3"), (1.59, 1.67)  # micron
 FIG_W, FIG_H = 12.0, 14.9  # inches
 FOV, SEED, FRAME = 128, 0, 0
 N_PASSES, CANDIDATES, SLOW = 24, 6, 3  # passes, draws per pass, passes shown in two steps (mask, then prediction)
-HIDDEN, EDGE, EMPTY, RING, STAR, TEXT = "#8d96a3", "#7fe3ff", "#eef0f3", "#7fe3ff", "#ffd84a", "#222222"
+EDGE, RING, STAR = "#7fe3ff", "#7fe3ff", "#ffd84a"
+THEMES = {  # light for the light theme of GitHub, dark for its dark theme (background #0d1117)
+    "light": dict(bg="#ffffff", card="#f6f8fa", border="#d0d7de", text="#1f2328", text2="#333333", sub="#59636e",
+                  sign="#444444", inactive="#a8b0b8", accent="#3b4b63", accent_text="#3b4b63", orange="#e8743b",
+                  train="#8d96a3", empty="#e6e9ee", hidden="#8d96a3", fade=0.62),
+    "dark": dict(bg="#0d1117", card="#161b22", border="#30363d", text="#e6edf3", text2="#c9d1d9", sub="#8b949e",
+                 sign="#8b949e", inactive="#484f58", accent="#1f6feb", accent_text="#58a6ff", orange="#f0883e",
+                 train="#8b949e", empty="#1f252d", hidden="#6e7681", fade=0.7),
+}
+P = dict(THEMES["light"])
 SLOW_MS, FAST_MS, END_MS, HOLD_MS = 1500, 350, 1500, 8000
 TRAIN_START_MS, TRAIN_MS, TRAIN_HOLD_MS = 2500, 1100, 4500
 DATA_PICS, DATA_START_MS, DATA_MS, DATA_HOLD_MS = 8, 5000, 1000, 3500
@@ -176,8 +186,10 @@ def main():
     ap.add_argument("--ttt", action="store_true")
     ap.add_argument("--device", default=None)
     ap.add_argument("--out", default=str(OUT))
+    ap.add_argument("--theme", choices=sorted(THEMES), default="light")
     ap.add_argument("--cache", default=None, help="where the adapted network and the sequence are kept")
     args = ap.parse_args()
+    P.update(THEMES[args.theme])
 
     adi, model, sampler, normalizer, run_cfg = prepare(args.cube, args.run, args.ttt, args.device, args.cache)
     norm, ctx, masks, names, preds, valid = inpaint(model, adi, normalizer, sampler, run_cfg)
@@ -211,9 +223,9 @@ def main():
     cmap = plt.get_cmap("inferno").copy()
     cmap.set_bad((1, 1, 1, 0))
     empty = np.zeros(field.shape + (4,))
-    empty[..., :3], empty[..., 3] = to_rgb(EMPTY), disc[sl]
+    empty[..., :3], empty[..., 3] = to_rgb(P["empty"]), disc[sl]
     grey = np.zeros(field.shape + (4,))
-    grey[..., :3] = to_rgb(HIDDEN)
+    grey[..., :3] = to_rgb(P["hidden"])
     ring = 1.8 * adi.fwhm
     # where the planets are in this frame: the sky has turned by the parallactic angle of the frame
     planets = []
@@ -226,6 +238,7 @@ def main():
         """An axes placed in inches from the lower left corner of the figure."""
         ax = fig.add_axes((x / FIG_W, y / FIG_H, w / FIG_W, h / FIG_H))
         ax.set_xticks([]), ax.set_yticks([])
+        ax.set_facecolor("none")
         return ax
 
     def frame_axes_plain(ax):
@@ -250,19 +263,27 @@ def main():
         ax.contour(hidden[sl].astype(float), levels=[0.5], colors=EDGE, linewidths=0.8)
 
     def title(fig, xc, y, bold, sub):
-        fig.text(xc / FIG_W, y / FIG_H, bold, ha="center", fontsize=12, fontweight="bold", color=TEXT)
-        fig.text(xc / FIG_W, (y - 0.24) / FIG_H, sub, ha="center", fontsize=10.5, color="#555")
+        fig.text(xc / FIG_W, y / FIG_H, bold, ha="center", fontsize=12, fontweight="bold", color=P["text"])
+        fig.text(xc / FIG_W, (y - 0.24) / FIG_H, sub, ha="center", fontsize=10.5, color=P["sub"])
 
     def header(fig, y, number, name, text, active, text_x=1.85):
-        colour = TEXT if active else "#9aa0a8"
-        fig.text(0.3 / FIG_W, y / FIG_H, f"{number}  {name}", ha="left", va="center", fontsize=15,
-                 fontweight="bold", color=colour)
-        fig.text(text_x / FIG_W, y / FIG_H, text, ha="left", va="center", fontsize=11.5, color=colour)
-        fig.add_artist(plt.Line2D([0.3 / FIG_W, 1 - 0.3 / FIG_W], [(y - 0.22) / FIG_H] * 2, color="#d5d9df", lw=1))
+        colour = P["text"] if active else P["inactive"]
+        fig.text(0.5 / FIG_W, y / FIG_H, number, ha="center", va="center", fontsize=12, fontweight="bold",
+                 color="white", bbox=dict(boxstyle="circle,pad=0.32", fc=P["accent"] if active else P["inactive"],
+                                          ec="none"))
+        fig.text(0.78 / FIG_W, y / FIG_H, name, ha="left", va="center", fontsize=15, fontweight="bold", color=colour)
+        fig.text((text_x + 0.2) / FIG_W, y / FIG_H, text, ha="left", va="center", fontsize=11.5,
+                 color=P["sub"] if active else P["inactive"])
 
     def fade(fig, y0, y1):
-        fig.add_artist(plt.Rectangle((0, y0 / FIG_H), 1, (y1 - y0) / FIG_H, transform=fig.transFigure, fc="white",
-                                     ec="none", alpha=0.62, zorder=20))
+        fig.add_artist(plt.Rectangle((0, y0 / FIG_H), 1, (y1 - y0) / FIG_H, transform=fig.transFigure, fc=P["bg"],
+                                     ec="none", alpha=P["fade"], zorder=20))
+
+    def card(fig, y0, y1):
+        """The rounded panel behind a section."""
+        fig.add_artist(FancyBboxPatch((0.15 / FIG_W, y0 / FIG_H), 11.7 / FIG_W, (y1 - y0) / FIG_H,
+                                      boxstyle="round,pad=0,rounding_size=0.012", transform=fig.transFigure,
+                                      fc=P["card"], ec=P["border"], lw=1.0, zorder=-5))
 
     def training_section(fig, j, active):
         """Section 1: a frame of a training sequence, its hidden pixels predicted at epoch ``epochs[j]``."""
@@ -281,28 +302,31 @@ def main():
             title(fig, x + side / 2, y + side + 0.36, bold, sub)
         mid = y + side / 2
         fig.text((xs[0] + side + 0.375) / FIG_W, mid / FIG_H, "U-Net", ha="center", va="center", fontsize=10.5,
-                 fontweight="bold", color="white", bbox=dict(boxstyle="round,pad=0.45", fc="#3b4b63", ec="none"))
+                 fontweight="bold", color="white", bbox=dict(boxstyle="round,pad=0.45", fc=P["accent"], ec="none"))
         fig.text((xs[1] + side + 0.375) / FIG_W, mid / FIG_H, "vs", ha="center", va="center", fontsize=16,
-                 color="#444")
+                 color=P["sign"])
         ax = fig.add_axes((9.15 / FIG_W, (y + 0.25) / FIG_H, 2.55 / FIG_W, (side - 0.25) / FIG_H))
         ep = np.asarray(history["epoch"])
-        ax.plot(ep, history["train_loss"], color="#8d96a3", lw=1.2, label="training")
+        ax.set_facecolor("none")
+        ax.plot(ep, history["train_loss"], color=P["train"], lw=1.2, label="training")
         val = np.asarray([np.nan if v is None else v for v in history["val_loss"]], float)
-        ax.plot(ep, val, color="#e8743b", lw=1.4, label="validation")
+        ax.plot(ep, val, color=P["orange"], lw=1.4, label="validation")
         e = epochs[j]
-        ax.axvline(max(e, 0.75), color="#3b4b63", lw=1.2, ls="--")
+        ax.axvline(max(e, 0.75), color=P["accent_text"], lw=1.2, ls="--")
         ax.set_yscale("log"), ax.set_xscale("log")
         ax.set_xlim(0.7, ep[-1] * 1.1)
-        ax.set_xlabel("epoch", fontsize=10), ax.tick_params(labelsize=8.5)
+        ax.set_xlabel("epoch", fontsize=10, color=P["sub"]), ax.tick_params(labelsize=8.5, colors=P["sub"])
         for k in ("top", "right"):
             ax.spines[k].set_visible(False)
-        ax.legend(fontsize=8.5, frameon=False, loc="upper right")
+        for k in ("bottom", "left"):
+            ax.spines[k].set_color(P["border"])
+        ax.legend(fontsize=8.5, frameon=False, loc="upper right", labelcolor=P["sub"])
         title(fig, 9.15 + 2.55 / 2, y + side + 0.36, "Loss", "on the hidden pixels only")
         fig.text((xs[1] + side / 2) / FIG_W, (y - 0.32) / FIG_H,
                  "untrained network (random weights)" if e == 0 else f"epoch {e} of {ep[-1]}", ha="center",
-                 fontsize=11.5, fontweight="bold", color="#3b4b63")
+                 fontsize=11.5, fontweight="bold", color=P["accent_text"])
         if not active:
-            fade(fig, 7.25, 11.05)
+            fade(fig, 7.33, 11.02)
 
     def inference_section(fig, k, show_fill, end, active):
         """Section 2: the new sequence, inpainted pass by pass in both channels."""
@@ -317,11 +341,11 @@ def main():
             axes = [box(fig, x0 + i * (side + gapx), y, side, side) for i in range(3)]
             for i, sym in enumerate(("−", "=")):
                 fig.text((x0 + side + gapx / 2 + i * (side + gapx)) / FIG_W, (y + side / 2) / FIG_H, sym,
-                         ha="center", va="center", fontsize=26, color="#444")
+                         ha="center", va="center", fontsize=26, color=P["sign"])
             fig.text(0.42 / FIG_W, (y + side / 2) / FIG_H, f"Channel {c + 1}", ha="center", va="center", rotation=90,
-                     fontsize=12.5, fontweight="bold", color="#333")
+                     fontsize=12.5, fontweight="bold", color=P["text2"])
             fig.text(0.68 / FIG_W, (y + side / 2) / FIG_H, f"{WAVELENGTHS[c]} µm ({BANDS[c]})", ha="center",
-                     va="center", rotation=90, fontsize=10, color="#666")
+                     va="center", rotation=90, fontsize=10, color=P["sub"])
             show(axes[0], norm[c], lo[c], hi[c])
             if active and not end:
                 hide(axes[0], masks[k][c])
@@ -348,7 +372,7 @@ def main():
                     axes[2].text(x, yp + ring + 1.5, "planet", color="white", ha="center", va="bottom", fontsize=11,
                                  fontweight="bold", path_effects=[withStroke(linewidth=2.6, foreground="#222")])
         if not active:
-            fade(fig, 0.75, 7.25)
+            fade(fig, 0.72, 7.27)
 
     data_lohi = [(np.percentile(seq[0][sl][field], 1), np.percentile(seq[0][sl][field], 99.7)) for _, seq, _ in data]
     g_data = torch.Generator().manual_seed(SEED + 11)
@@ -368,22 +392,22 @@ def main():
                 ax = box(fig, x + d * step, y + d * step, side, side)
                 ax.set_facecolor("none")
                 show(ax, seq[t], *data_lohi[i])
-                ax.add_patch(plt.Circle((half, half), r_out, fill=False, color="white", lw=1.6))
+                ax.add_patch(plt.Circle((half, half), r_out, fill=False, color=P["card"], lw=1.8))
                 frame_axes_plain(ax)
-            colour = "#3b4b63" if kind == "train" else "#e8743b"
+            colour = P["accent_text"] if kind == "train" else P["orange"]
             label = "training" if kind == "train" else "validation"
             fig.text((x + side / 2 + 2 * step) / FIG_W, 13.37 / FIG_H, label, ha="center", fontsize=11,
                      fontweight="bold", color=colour)
             fig.text((x + side / 2 + 2 * step) / FIG_W, 13.13 / FIG_H, f"{T} frames × 2 channels", ha="center",
-                     fontsize=10, color="#555")
+                     fontsize=10, color=P["sub"])
             if active and i == 0:
                 fig.text((x + side / 2) / FIG_W, (y - 0.12) / FIG_H, f"frame {t_front + 1} of {T}", ha="center",
-                         va="top", fontsize=9.5, color="#555")
+                         va="top", fontsize=9.5, color=P["sub"])
         # the masks: three relations between the two channels
         fig.text(9.85 / FIG_W, 13.37 / FIG_H, "Random masks on every frame", ha="center", fontsize=11, fontweight="bold",
-                 color=TEXT)
+                 color=P["text"])
         fig.text(9.85 / FIG_W, 13.13 / FIG_H, "channel 1 above, channel 2 below", ha="center", fontsize=10,
-                 color="#555")
+                 color=P["sub"])
         ms = 0.78
         for i, (mode, label) in enumerate(zip(MODES, ("same", "different", "complementary"))):
             x = 8.2 + i * 1.15
@@ -395,15 +419,17 @@ def main():
                 over[..., 3] = 0.93 * data_masks[p if active else 0][i][c][sl]
                 ax.imshow(over, origin="lower", interpolation="nearest")
                 frame_axes_plain(ax)
-            fig.text((x + ms / 2) / FIG_W, 11.17 / FIG_H, label, ha="center", va="top", fontsize=10, color="#555")
+            fig.text((x + ms / 2) / FIG_W, 11.17 / FIG_H, label, ha="center", va="top", fontsize=10, color=P["sub"])
         if not active:
-            fade(fig, 11.0, 14.4)
+            fade(fig, 11.08, 14.42)
 
     def picture(phase, j=0, k=0, show_fill=False, end=False, p=0):
         fig = plt.figure(figsize=(FIG_W, FIG_H), dpi=80)
-        fig.patch.set_facecolor("white")
+        fig.patch.set_facecolor(P["bg"])
         fig.text(0.5, 1 - 0.3 / FIG_H, "Self-supervised masked inpainting  ·  what the network cannot reconstruct "
-                 "is the signal", ha="center", va="center", fontsize=14.5, fontweight="bold", color=TEXT)
+                 "is the signal", ha="center", va="center", fontsize=14.5, fontweight="bold", color=P["text"])
+        for y0, y1 in ((11.08, 14.42), (7.33, 11.02), (0.72, 7.27)):
+            card(fig, y0, y1)
         dataset_section(fig, p, phase == "data")
         training_section(fig, j if phase == "train" else (0 if phase == "data" else len(epochs) - 1), phase == "train")
         inference_section(fig, k, show_fill, end, phase == "infer")
@@ -422,7 +448,7 @@ def main():
             state = (f"{cov:.0f} % of the pixels predicted" if cov < 100 else
                      f"every pixel predicted, {masks[: k + 1].sum(0)[:, valid].mean():.1f} times on average")
             note = f"Pass {k + 1} of {n}  ·  {names[k]}\n{state}"
-        fig.text(0.5, 0.08 / FIG_H, note, ha="center", va="bottom", fontsize=11.5, color="#333", linespacing=1.45)
+        fig.text(0.5, 0.08 / FIG_H, note, ha="center", va="bottom", fontsize=11.5, color=P["text2"], linespacing=1.45)
         fig.canvas.draw()
         im = Image.fromarray(np.asarray(fig.canvas.buffer_rgba())[..., :3].copy())
         plt.close(fig)
@@ -449,8 +475,10 @@ def main():
     for i, f in enumerate((frames[0], frames[first_train + len(epochs) + 1], frames[-1])):
         sheet.paste(f, (0, i * f.height))
     palette = sheet.quantize(colors=223, method=Image.Quantize.MEDIANCUT)
-    greys = [int(v) for v in np.linspace(0, 255, 32) for _ in range(3)]  # the text and the white background
-    colours = palette.getpalette()[: 3 * 223] + greys
+    greys = [int(v) for v in np.linspace(0, 255, 22) for _ in range(3)]  # the text
+    theme = [int(255 * v) for k in ("bg", "card", "border", "text", "sub", "inactive", "accent", "accent_text", "orange",
+                                    "empty") for v in to_rgb(P[k])]
+    colours = palette.getpalette()[: 3 * 223] + greys + theme
     palette.putpalette(colours + [0] * (768 - len(colours)))
     tree = cKDTree(np.array(palette.getpalette()[: 3 * 255], dtype=float).reshape(-1, 3))
     q = []
