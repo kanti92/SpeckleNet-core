@@ -66,15 +66,18 @@ EDGE, RING, STAR = "#7fe3ff", "#7fe3ff", "#ffd84a"
 THEMES = {  # light for the light theme of GitHub, dark for its dark theme (background #0d1117)
     "light": dict(bg="#ffffff", card="#f6f8fa", border="#d0d7de", text="#1f2328", text2="#333333", sub="#59636e",
                   sign="#444444", inactive="#a8b0b8", accent="#3b4b63", accent_text="#3b4b63", orange="#e8743b",
-                  train="#8d96a3", empty="#e6e9ee", hidden="#8d96a3", fade=0.62),
+                  train="#8d96a3", empty="#e6e9ee", hidden="#8d96a3", planet="#0b7fa6", fade=0.62),
     "dark": dict(bg="#0d1117", card="#161b22", border="#30363d", text="#e6edf3", text2="#c9d1d9", sub="#8b949e",
                  sign="#8b949e", inactive="#484f58", accent="#1f6feb", accent_text="#58a6ff", orange="#f0883e",
-                 train="#8b949e", empty="#1f252d", hidden="#6e7681", fade=0.7),
+                 train="#8b949e", empty="#1f252d", hidden="#6e7681", planet="#7fe3ff", fade=0.7),
 }
 P = dict(THEMES["light"])
 SLOW_MS, FAST_MS, END_MS, HOLD_MS = 1500, 350, 1500, 8000
 TRAIN_START_MS, TRAIN_MS, TRAIN_HOLD_MS = 2500, 1100, 4500
-DATA_PICS, DATA_START_MS, DATA_MS, DATA_HOLD_MS = 9, 4000, 900, 5000
+# the first section, picture by picture: (labels on the sequence shown up to, icons shown, split shown, ms)
+DATA_PLAN = [(0, 0, False, 2500), (0, 0, False, 1500), (1, 0, False, 2300), (1, 0, False, 2300), (2, 0, False, 2300),
+             (2, 0, False, 2300), (3, 0, False, 2600), (3, 0, False, 2600), (-1, 9, False, 900), (-1, 18, False, 900),
+             (-1, 27, False, 1200), (-1, 27, True, 2500), (-1, 27, True, 4000)]
 N_SEQUENCES, VAL_FRAC, N_ICONS = 945, 0.1, 27  # the H-band dataset of SpeckleNet; icons drawn in the first section
 MODES = {"shared": "same mask in both channels", "independent": "a different mask in each channel",
          "complementary": "complementary masks"}
@@ -415,6 +418,7 @@ def main():
             if d == 0 and edge is not None:
                 ax.add_patch(plt.Circle((half, half), r_out - 1, fill=False, color=edge, lw=2.2))
             frame_axes_plain(ax)
+        return ax
 
     gal_lohi = [(np.percentile(g[:, sl[0], sl[1]][:, field], 1), np.percentile(g[:, sl[0], sl[1]][:, field], 99.7))
                 for g in gallery]
@@ -428,7 +432,8 @@ def main():
         # one sequence: a (C, T, H, W) cube, the front frame plays the sequence
         kind, seq2, _ = data[0]
         T = seq2.shape[1]
-        t_front = int(round(p / max(DATA_PICS - 1, 1) * (T - 1))) if active else 0
+        level, n_shown, split, _ = DATA_PLAN[p] if active else (-1, len(gallery), True, 0)
+        t_front = int(round(p / (len(DATA_PLAN) - 1) * (T - 1))) if active else 0
         side, step, y, n_back = 1.15, 0.085, 11.5, 6
         fig.text(2.45 / FIG_W, 13.37 / FIG_H, "One sequence is a 4D cube", ha="center", fontsize=11.5,
                  fontweight="bold", color=P["text"])
@@ -436,7 +441,7 @@ def main():
                  ha="center", fontsize=10, color=P["sub"], family="monospace")
         for c, x in enumerate((0.55, 2.75)):
             ts = [(t_front + 5 * d) % T for d in range(n_back)]
-            stack(fig, x, y, side, [seq2[c][t] for t in ts], *data_lohi[c], step)
+            front = stack(fig, x, y, side, [seq2[c][t] for t in ts], *data_lohi[c], step)
             fig.text((x + side / 2) / FIG_W, (y - 0.1) / FIG_H, f"channel {c + 1} · {WAVELENGTHS[c]} µm",
                      ha="center", va="top", fontsize=9.5, color=P["sub"])
         x_arrow = 2.75 + side + 0.12
@@ -446,11 +451,38 @@ def main():
                                        color=P["sub"], lw=1.2))
         fig.text((x_arrow + 0.15) / FIG_W, (y - 0.02) / FIG_H, f"time\nframe {t_front + 1} of {T}", ha="left",
                  va="top", fontsize=9.5, color=P["sub"], linespacing=1.3)
+        # what is in a frame, told one label after the other on the front frame of channel 2
+        def at(px, py):  # a pixel of that frame, in inches on the figure
+            return 2.75 + (px + 0.5) / (2 * half + 1) * side, y + (py + 0.5) / (2 * half + 1) * side
+
+        guesses = [(half + 0.7 * r_out * np.cos(np.radians(a)), half + 0.7 * r_out * np.sin(np.radians(a)))
+                   for a in (150, 255, 345)]
+        labels = (("The star", "at the centre, dimmed by a coronagraph", (half, half)),
+                  ("Speckle noise", "starlight scattered by the atmosphere and the optics, it changes in time",
+                   (half + 0.45 * r_out * np.cos(np.radians(25)), half + 0.45 * r_out * np.sin(np.radians(25)))),
+                  ("A planet?", "it could be anywhere in the field of view, hidden in the noise", guesses[2]))
+        if level >= 1:
+            front.plot([half], [half], marker="*", ms=12, color=STAR, mec="#333", mew=0.8, zorder=5)
+        if level >= 3:
+            for gx, gy in guesses:
+                front.add_patch(plt.Circle((gx, gy), 2.2 * adi.fwhm, fill=False, color=RING, lw=1.3, ls="--"))
+                front.text(gx, gy, "?", color=RING, ha="center", va="center", fontsize=9, fontweight="bold")
+        for i, (bold, sub, (px, py)) in enumerate(labels):
+            if level < i + 1:
+                continue
+            ty = 12.95 - i * 0.62
+            fig.text(5.15 / FIG_W, (ty + 0.1) / FIG_H, bold, ha="left", va="center", fontsize=11, fontweight="bold",
+                     color=P["planet"] if i == 2 else P["text"])
+            fig.text(5.15 / FIG_W, (ty - 0.13) / FIG_H, sub, ha="left", va="center", fontsize=10, color=P["sub"])
+            tx, tyy = at(px, py)
+            fig.add_artist(FancyArrowPatch((5.05 / FIG_W, ty / FIG_H), (tx / FIG_W, tyy / FIG_H),
+                                           transform=fig.transFigure, arrowstyle="-|>", mutation_scale=13,
+                                           color=P["planet"] if i == 2 else P["text"], lw=1.3,
+                                           connectionstyle="arc3,rad=0.15", zorder=30))
         # many sequences, revealed row by row, then split by sequence
-        n_shown = len(gallery) if not active else min(len(gallery), round(len(gallery) * (p + 1) / (DATA_PICS - 2)))
-        split = (not active) or p >= DATA_PICS - 2
-        fig.text(8.75 / FIG_W, 13.37 / FIG_H, f"{N_SEQUENCES} sequences", ha="center", fontsize=11.5,
-                 fontweight="bold", color=P["text"])
+        if n_shown:
+            fig.text(8.75 / FIG_W, 13.37 / FIG_H, f"{N_SEQUENCES} sequences", ha="center", fontsize=11.5,
+                     fontweight="bold", color=P["text"])
         if split:
             fig.text(8.62 / FIG_W, 13.13 / FIG_H, f"training {100 - round(100 * VAL_FRAC)} %", ha="right",
                      fontsize=10.5, fontweight="bold", color=P["accent_text"])
@@ -465,7 +497,7 @@ def main():
             edge = (P["orange"] if i in val_icons else P["accent_text"]) if split else None
             stack(fig, 5.35 + c * pitch_x, 12.25 - r * pitch_y, s_icon, gallery[i], *gal_lohi[i], 0.05, edge=edge,
                   lw=0.8)
-        if n_shown == len(gallery):
+        if n_shown == len(gallery) and level < 0:
             fig.text((5.35 + cols * pitch_x + 0.05) / FIG_W, (12.25 - 2 * pitch_y + 0.22) / FIG_H,
                      f"+ {N_SEQUENCES - len(gallery)}\nmore", ha="left", va="center", fontsize=10, color=P["sub"],
                      linespacing=1.2)
@@ -482,7 +514,10 @@ def main():
         dataset_section(fig, p, phase == "data")
         training_section(fig, j if phase == "train" else (0 if phase == "data" else len(epochs) - 1), phase == "train")
         inference_section(fig, k, show_fill, end, phase == "infer")
-        if phase == "data":
+        if phase == "data" and DATA_PLAN[p][0] >= 0:
+            note = ("One observation of one star, a sequence of frames in 2 wavelength channels.\n"
+                    "It holds no labels, nobody knows where the planets are.")
+        elif phase == "data":
             note = ("Each observation is a sequence of frames of one star in 2 wavelength channels, a 4D cube.\n"
                     "The sequences are split into training and validation, whole sequences on each side.")
         elif phase == "train":
@@ -504,9 +539,8 @@ def main():
         return im
 
     frames, durations = [], []
-    for p in range(DATA_PICS):
-        frames.append(picture("data", p=p)), durations.append(DATA_MS)
-    durations[0], durations[-1] = DATA_START_MS, DATA_HOLD_MS
+    for p, (*_, ms) in enumerate(DATA_PLAN):
+        frames.append(picture("data", p=p)), durations.append(ms)
     first_train = len(frames)
     for j in range(len(epochs)):
         frames.append(picture("train", j=j)), durations.append(TRAIN_MS)
