@@ -67,10 +67,10 @@ EDGE, RING, STAR = "#7fe3ff", "#7fe3ff", "#ffd84a"
 THEMES = {  # light for the light theme of GitHub, dark for its dark theme (background #0d1117)
     "light": dict(bg="#ffffff", card="#f6f8fa", border="#d0d7de", text="#1f2328", text2="#333333", sub="#59636e",
                   sign="#444444", inactive="#a8b0b8", accent="#3b4b63", accent_text="#3b4b63", orange="#e8743b",
-                  train="#8d96a3", empty="#e6e9ee", hidden="#8d96a3", planet="#0b7fa6", fade=0.62),
+                  train="#8d96a3", empty="#e6e9ee", hidden="#8d96a3", planet="#0b7fa6", test="#1a7f37", fade=0.62),
     "dark": dict(bg="#0d1117", card="#161b22", border="#30363d", text="#e6edf3", text2="#c9d1d9", sub="#8b949e",
                  sign="#8b949e", inactive="#484f58", accent="#1f6feb", accent_text="#58a6ff", orange="#f0883e",
-                 train="#8b949e", empty="#1f252d", hidden="#6e7681", planet="#7fe3ff", fade=0.7),
+                 train="#8b949e", empty="#1f252d", hidden="#6e7681", planet="#7fe3ff", test="#3fb950", fade=0.7),
 }
 P = dict(THEMES["light"])
 SLOW_MS, FAST_MS, END_MS, HOLD_MS = 1500, 350, 1500, 8000
@@ -80,7 +80,7 @@ TRAIN_START_MS, TRAIN_MS, TRAIN_HOLD_MS = 2500, 1100, 4500
 DATA_PLAN = [(0, 0, False, 2500), (0, 0, False, 1500), (1, 0, False, 2300), (1, 0, False, 2300), (2, 0, False, 2300),
              (2, 0, False, 2300), (3, 0, False, 2600), (3, 0, False, 2600), (3, 6, False, 900), (3, 12, False, 900),
              (3, 18, False, 1200), (3, 18, True, 3500), (3, 18, True, 5000)]
-ARCHIVE_SIZE, N_SAMPLES = "more than 2000 telescope observations", "more than 500 000 training samples"
+ARCHIVE_SIZE, N_SAMPLES = "several thousand observations from one instrument", "more than 500 000 training samples"
 VAL_FRAC, N_ICONS = 0.1, 18  # the share of sequences kept for validation; icons drawn in the first section
 MODES = {"shared": "same mask in both channels", "independent": "a different mask in each channel",
          "complementary": "complementary masks"}
@@ -428,8 +428,8 @@ def main():
 
     gal_lohi = [(np.percentile(g[:, sl[0], sl[1]][:, field], 1), np.percentile(g[:, sl[0], sl[1]][:, field], 99.7))
                 for g in gallery]
-    val_icons = set(np.random.default_rng(SEED).choice(N_ICONS, max(1, round(VAL_FRAC * N_ICONS)),
-                                                       replace=False).tolist())
+    picked = np.random.default_rng(SEED).choice(N_ICONS, 4, replace=False).tolist()
+    val_icons, test_icons = set(picked[:2]), set(picked[2:])  # a few icons of each held-out set
 
     in_lohi = [(np.percentile(ch[sl][field], 1), np.percentile(ch[sl][field], 99.7)) for ch in t_input]
 
@@ -497,12 +497,15 @@ def main():
         if split:
             fig.text(xb / FIG_W, 13.1 / FIG_H, f"training {100 - round(100 * VAL_FRAC)} %", ha="left", fontsize=9,
                      fontweight="bold", color=P["accent_text"])
-            fig.text((xb + 1.25) / FIG_W, 13.1 / FIG_H, f"validation {round(100 * VAL_FRAC)} %", ha="left",
+            fig.text((xb + 1.08) / FIG_W, 13.1 / FIG_H, f"validation {round(100 * VAL_FRAC)} %", ha="left",
                      fontsize=9, fontweight="bold", color=P["orange"])
+            fig.text((xb + 2.25) / FIG_W, 13.1 / FIG_H, "test, held out", ha="left", fontsize=9, fontweight="bold",
+                     color=P["test"])
         cols, pitch_x, pitch_y, s_icon = 6, 0.55, 0.5, 0.36
         for i in range(min(n_shown, N_ICONS)):
             r, c = divmod(i, cols)
-            edge = (P["orange"] if i in val_icons else P["accent_text"]) if split else None
+            edge = ((P["orange"] if i in val_icons else P["test"] if i in test_icons else P["accent_text"])
+                    if split else None)
             stack(fig, xb + c * pitch_x, 12.45 - r * pitch_y, s_icon, gallery[i], *gal_lohi[i], 0.045, edge=edge,
                   lw=0.7)
         if n_shown >= N_ICONS:
@@ -546,12 +549,12 @@ def main():
             note = ("One observation of one star, a sequence of frames in 2 wavelength channels.\n"
                     "It holds no labels, nobody knows where the planets are.")
         elif phase == "data" and p == len(DATA_PLAN) - 1:
-            note = ("The observations are split into training and validation, whole observations on each side.\n"
+            note = ("The observations are split into training, validation and test, whole observations in each.\n"
                     "The model sees one frame at a time, with the median and spread of the other frames of its "
                     "observation.")
         elif phase == "data":
             note = ("Each observation is a sequence of frames of one star in 2 wavelength channels, a 4D cube.\n"
-                    "The observations are split into training and validation, whole observations on each side.")
+                    "The observations are split into training, validation and test, whole observations in each.")
         elif phase == "train":
             note = ("The network learns to fill in hidden parts of frames from the rest of the sequence.\n"
                     "Speckle noise is structured, so it can be predicted.")
@@ -596,7 +599,7 @@ def main():
     palette = sheet.quantize(colors=223, method=Image.Quantize.MEDIANCUT)
     greys = [int(v) for v in np.linspace(0, 255, 22) for _ in range(3)]  # the text
     theme = [int(255 * v) for k in ("bg", "card", "border", "text", "sub", "inactive", "accent", "accent_text", "orange",
-                                    "empty") for v in to_rgb(P[k])]
+                                    "test") for v in to_rgb(P[k])]
     colours = palette.getpalette()[: 3 * 223] + greys + theme
     palette.putpalette(colours + [0] * (768 - len(colours)))
     tree = cKDTree(np.array(palette.getpalette()[: 3 * 255], dtype=float).reshape(-1, 3))
