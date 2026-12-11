@@ -78,10 +78,10 @@ TRAIN_START_MS, TRAIN_MS, TRAIN_HOLD_MS = 2500, 1100, 4500
 # the first section, picture by picture: (labels on the sequence shown up to, icons shown, split shown, ms)
 # (the labels stay once shown, and the animation plays once and stops on its last picture, where everything is visible)
 DATA_PLAN = [(0, 0, False, 2500), (0, 0, False, 1500), (1, 0, False, 2300), (1, 0, False, 2300), (2, 0, False, 2300),
-             (2, 0, False, 2300), (3, 0, False, 2600), (3, 0, False, 2600), (3, 9, False, 900), (3, 18, False, 900),
-             (3, 27, False, 1200), (3, 27, True, 2500), (3, 27, True, 4000)]
+             (2, 0, False, 2300), (3, 0, False, 2600), (3, 0, False, 2600), (3, 6, False, 900), (3, 12, False, 900),
+             (3, 18, False, 1200), (3, 18, True, 3500), (3, 18, True, 5000)]
 DATASET_SEQUENCES, DATASET_SAMPLES = "more than 2000 sequences", "more than 500 000 training samples"
-VAL_FRAC, N_ICONS = 0.1, 27  # the share of sequences kept for validation; icons drawn in the first section
+VAL_FRAC, N_ICONS = 0.1, 18  # the share of sequences kept for validation; icons drawn in the first section
 MODES = {"shared": "same mask in both channels", "independent": "a different mask in each channel",
          "complementary": "complementary masks"}
 
@@ -188,7 +188,8 @@ def gallery_views(folder, n, normalizer, cache=None):
 
 
 def training_views(train_run, train_cube, sampler, normalizer, run_cfg):
-    """A frame of a training sequence, one mask, the prediction of every snapshot of the training and the history."""
+    """A frame of a training sequence, the whole input of that sample and its index, one mask, the prediction of
+    every snapshot of the training and the history."""
     snaps = sorted(Path(train_run).glob("snap_*.pt"))
     adi = Cleaner(fov_size=FOV, bad_frames=True, bad_pixels=True).run(load_cube(train_cube))
     norm = normalizer.transform(adi)
@@ -204,7 +205,7 @@ def training_views(train_run, train_cube, sampler, normalizer, run_cfg):
             preds.append(model.predict_batch(xb, mb)[0].float().numpy())
         epochs.append(int(path.stem.split("_")[1]))
     history = json.loads((Path(train_run) / "history.json").read_text())
-    return norm.cube[:, t], mask, epochs, preds, history
+    return norm.cube[:, t], x[:, t], t, mask, epochs, preds, history
 
 
 def main():
@@ -233,7 +234,7 @@ def main():
     data = dataset_views(args.train_data, normalizer)
     gallery = gallery_views(args.gallery, N_ICONS, normalizer, args.gallery_cache)
     train_cube = args.train_cube or next(c for kind, _, c in data if kind == "train")
-    t_frame, t_mask, epochs, t_preds, history = training_views(args.train_run, train_cube, sampler, normalizer,
+    t_frame, t_input, t_index, t_mask, epochs, t_preds, history = training_views(args.train_run, train_cube, sampler, normalizer,
                                                                run_cfg)
 
     # running mean of the prediction over the passes in which each pixel was hidden, and its residual
@@ -427,84 +428,104 @@ def main():
 
     gal_lohi = [(np.percentile(g[:, sl[0], sl[1]][:, field], 1), np.percentile(g[:, sl[0], sl[1]][:, field], 99.7))
                 for g in gallery]
-    val_icons = set(np.random.default_rng(SEED).choice(len(gallery), max(1, round(VAL_FRAC * len(gallery))),
+    val_icons = set(np.random.default_rng(SEED).choice(N_ICONS, max(1, round(VAL_FRAC * N_ICONS)),
                                                        replace=False).tolist())
 
+    in_lohi = [(np.percentile(ch[sl][field], 1), np.percentile(ch[sl][field], 99.7)) for ch in t_input]
+
     def dataset_section(fig, p, active):
-        """Section 1: one sequence as a 4D cube, and many sequences split into training and validation."""
+        """Section 1 in three parts: one observation, the training set, and the input of the model."""
         header(fig, 14.15, "1", "Training dataset", "observations of other stars, no planet labels, only the frames "
                "themselves", active, text_x=3.05)
-        # one sequence: a (C, T, H, W) cube, the front frame plays the sequence
         kind, seq2, _ = data[0]
         T = seq2.shape[1]
         level, n_shown, split, _ = DATA_PLAN[p] if active else (3, len(gallery), True, 0)
         t_front = int(round(p / (len(DATA_PLAN) - 1) * (T - 1))) if active else 0
-        side, step, y, n_back, x0 = 1.45, 0.08, 11.4, 6, 0.5
-        fig.text(0.4 / FIG_W, 13.72 / FIG_H, "A telescope observation", ha="left", fontsize=11.5,
-                 fontweight="bold", color=P["text"])
-        fig.text(0.4 / FIG_W, 13.5 / FIG_H, f"a 4D cube (channels, time, height, width) = (2, {T}, {FOV}, {FOV})",
-                 ha="left", fontsize=9.5, color=P["sub"], family="monospace")
+
+        def part_title(x, bold, sub, sub2=None):
+            fig.text(x / FIG_W, 13.72 / FIG_H, bold, ha="left", fontsize=10.5, fontweight="bold", color=P["text"])
+            fig.text(x / FIG_W, 13.51 / FIG_H, sub, ha="left", fontsize=8.8, color=P["sub"])
+            if sub2:
+                fig.text(x / FIG_W, 13.33 / FIG_H, sub2, ha="left", fontsize=8.8, color=P["sub"])
+
+        # (a) one observation: a (C, T, H, W) cube, the front frame plays the sequence
+        side, step, y, n_back, x0 = 1.3, 0.07, 11.45, 6, 0.4
+        part_title(0.4, "A telescope observation", "a 4D cube (channels, time, height, width)",
+                   f"= (2, {T}, {FOV}, {FOV})")
         ts = [(t_front + 5 * d) % T for d in range(n_back)]
         front = stack(fig, x0, y, side, [seq2[0][t] for t in ts], *data_lohi[0], step)
-        fig.text(0.4 / FIG_W, (y - 0.08) / FIG_H, f"channel 1 of 2 · {WAVELENGTHS[0]} µm", ha="left",
-                 va="top", fontsize=9.5, color=P["sub"])
-        x_arrow = x0 + side + 0.08
+        x_arrow = x0 + side + 0.06
         fig.add_artist(FancyArrowPatch((x_arrow / FIG_W, (y + 0.05) / FIG_H),
-                                       ((x_arrow + 0.45) / FIG_W, (y + 0.5) / FIG_H), transform=fig.transFigure,
-                                       arrowstyle="-|>", mutation_scale=11, color=P["sub"], lw=1.1))
-        fig.text((x_arrow + 0.1) / FIG_W, (y - 0.08) / FIG_H, f"time · frame {t_front + 1} of {T}", ha="left",
-                 va="top", fontsize=9.5, color=P["sub"])
+                                       ((x_arrow + 0.38) / FIG_W, (y + 0.43) / FIG_H), transform=fig.transFigure,
+                                       arrowstyle="-|>", mutation_scale=10, color=P["sub"], lw=1.0))
+        fig.text(0.4 / FIG_W, (y - 0.07) / FIG_H, f"channel 1 of 2  ·  time, frame {t_front + 1} of {T}", ha="left",
+                 va="top", fontsize=8.3, color=P["sub"])
 
-        # what is in a frame, told one label after the other on the front frame
-        def at(px, py):  # a pixel of that frame, in inches on the figure
+        def at(px, py):  # a pixel of the front frame, in inches on the figure
             return x0 + (px + 0.5) / (2 * half + 1) * side, y + (py + 0.5) / (2 * half + 1) * side
 
         guesses = [(half + 0.7 * r_out * np.cos(np.radians(a)), half + 0.7 * r_out * np.sin(np.radians(a)))
                    for a in (150, 255, 345)]
-        labels = (("The star", "at the centre, dimmed\nby a coronagraph", (half, half)),
-                  ("Speckle noise", "starlight scattered by the atmosphere\nand the optics, it changes in time",
+        labels = (("The star", "at the centre, dimmed", (half, half)),
+                  ("Speckle noise", "structured, it changes\nslowly in time",
                    (half + 0.45 * r_out * np.cos(np.radians(25)), half + 0.45 * r_out * np.sin(np.radians(25)))),
-                  ("A planet?", "it could be anywhere in the field\nof view, hidden in the noise", guesses[2]))
+                  ("A planet?", "could be anywhere,\nhidden in the noise", guesses[2]))
         if level >= 1:
-            front.plot([half], [half], marker="*", ms=13, color=STAR, mec="#333", mew=0.8, zorder=5)
+            front.plot([half], [half], marker="*", ms=11, color=STAR, mec="#333", mew=0.8, zorder=5)
         if level >= 3:
             for gx, gy in guesses:
-                front.add_patch(plt.Circle((gx, gy), 2.2 * adi.fwhm, fill=False, color=RING, lw=1.3, ls="--"))
-                front.text(gx, gy, "?", color=RING, ha="center", va="center", fontsize=9.5, fontweight="bold")
+                front.add_patch(plt.Circle((gx, gy), 2.2 * adi.fwhm, fill=False, color=RING, lw=1.2, ls="--"))
+                front.text(gx, gy, "?", color=RING, ha="center", va="center", fontsize=8.5, fontweight="bold")
         for i, (bold, sub, (px, py)) in enumerate(labels):
             if level < i + 1:
                 continue
-            ty = 13.2 - i * 0.68
+            ty = 13.0 - i * 0.6
             colour = P["planet"] if i == 2 else P["text"]
-            fig.text(3.05 / FIG_W, (ty + 0.12) / FIG_H, bold, ha="left", va="center", fontsize=11, fontweight="bold",
+            fig.text(2.6 / FIG_W, (ty + 0.1) / FIG_H, bold, ha="left", va="center", fontsize=9.5, fontweight="bold",
                      color=colour)
-            fig.text(3.05 / FIG_W, (ty - 0.18) / FIG_H, sub, ha="left", va="center", fontsize=9.5, color=P["sub"],
-                     linespacing=1.25)
+            fig.text(2.6 / FIG_W, (ty - 0.14) / FIG_H, sub, ha="left", va="center", fontsize=8.3, color=P["sub"],
+                     linespacing=1.2)
             tx, tyy = at(px, py)
-            fig.add_artist(FancyArrowPatch((2.97 / FIG_W, (ty + 0.12) / FIG_H), (tx / FIG_W, tyy / FIG_H),
-                                           transform=fig.transFigure, arrowstyle="-|>", mutation_scale=13,
-                                           color=colour, lw=1.3, connectionstyle="arc3,rad=0.12", zorder=30))
-        # many sequences, revealed row by row, then split by sequence
+            fig.add_artist(FancyArrowPatch((2.53 / FIG_W, (ty + 0.1) / FIG_H), (tx / FIG_W, tyy / FIG_H),
+                                           transform=fig.transFigure, arrowstyle="-|>", mutation_scale=11,
+                                           color=colour, lw=1.2, connectionstyle="arc3,rad=0.12", zorder=30))
+
+        # (b) many observations, revealed row by row, then split by sequence
+        xb = 4.45
         if n_shown:
-            fig.text(8.85 / FIG_W, 13.37 / FIG_H, f"The training set · {DATASET_SEQUENCES}", ha="center", fontsize=11.5,
-                     fontweight="bold", color=P["text"])
-            fig.text(8.85 / FIG_W, 13.14 / FIG_H, f"({DATASET_SAMPLES})", ha="center", fontsize=10, color=P["sub"])
+            part_title(xb, "The training set", DATASET_SEQUENCES, f"({DATASET_SAMPLES})")
         if split:
-            fig.text(8.72 / FIG_W, 12.9 / FIG_H, f"training {100 - round(100 * VAL_FRAC)} %", ha="right",
-                     fontsize=10.5, fontweight="bold", color=P["accent_text"])
-            fig.text(8.85 / FIG_W, 12.9 / FIG_H, "·", ha="center", fontsize=10.5, color=P["sub"])
-            fig.text(8.98 / FIG_W, 12.9 / FIG_H, f"validation {round(100 * VAL_FRAC)} %", ha="left",
-                     fontsize=10.5, fontweight="bold", color=P["orange"])
-        cols, pitch_x, pitch_y, s_icon = 9, 0.6, 0.53, 0.4
-        for i in range(n_shown):
+            fig.text(xb / FIG_W, 13.1 / FIG_H, f"training {100 - round(100 * VAL_FRAC)} %", ha="left", fontsize=9,
+                     fontweight="bold", color=P["accent_text"])
+            fig.text((xb + 1.25) / FIG_W, 13.1 / FIG_H, f"validation {round(100 * VAL_FRAC)} %", ha="left",
+                     fontsize=9, fontweight="bold", color=P["orange"])
+        cols, pitch_x, pitch_y, s_icon = 6, 0.55, 0.5, 0.36
+        for i in range(min(n_shown, N_ICONS)):
             r, c = divmod(i, cols)
             edge = (P["orange"] if i in val_icons else P["accent_text"]) if split else None
-            stack(fig, 5.55 + c * pitch_x, 12.25 - r * pitch_y, s_icon, gallery[i], *gal_lohi[i], 0.05, edge=edge,
-                  lw=0.8)
-        if n_shown == len(gallery):
-            fig.text((5.55 + cols * pitch_x + 0.02) / FIG_W, (12.25 - 2 * pitch_y + 0.22) / FIG_H,
-                     "and many\nmore", ha="left", va="center", fontsize=10, color=P["sub"],
-                     linespacing=1.2)
+            stack(fig, xb + c * pitch_x, 12.45 - r * pitch_y, s_icon, gallery[i], *gal_lohi[i], 0.045, edge=edge,
+                  lw=0.7)
+        if n_shown >= N_ICONS:
+            fig.text((xb + cols * pitch_x - 0.05) / FIG_W, (12.45 - 2 * pitch_y + 0.2) / FIG_H, "…", ha="left",
+                     va="center", fontsize=14, color=P["sub"])
+
+        # (c) one sample, as the model sees it, on the last picture
+        if not active or p == len(DATA_PLAN) - 1:
+            xc = 8.3
+            part_title(xc, "The model input", "one frame and a summary of the rest of its sequence,",
+                       f"{t_input.shape[0]} channels of {FOV} × {FOV} px")
+            groups = (("frame", (0, 1)), ("median, other frames", (2, 3)), ("spread, other frames", (4, 5)),
+                      ("frames used", (6,)))
+            ts_, gap = 0.55, 0.05
+            places = ((xc, 12.1), (xc + 1.45, 12.1), (xc, 11.2), (xc + 1.45, 11.2))
+            for (label, idx), (gx, gy) in zip(groups, places):
+                for k, ch in enumerate(idx):
+                    ax = box(fig, gx + k * (ts_ + gap), gy, ts_, ts_)
+                    a_, b_ = (0.0, 1.0) if ch == len(t_input) - 1 else in_lohi[ch]
+                    show(ax, t_input[ch], a_, b_)
+                    frame_axes_plain(ax)
+                fig.text((gx + (len(idx) * (ts_ + gap) - gap) / 2) / FIG_W, (gy + ts_ + 0.06) / FIG_H, label,
+                         ha="center", va="bottom", fontsize=8.3, color=P["sub"])
         if not active:
             fade(fig, 11.08, 14.42)
 
@@ -524,6 +545,9 @@ def main():
         if phase == "data" and DATA_PLAN[p][1] == 0:
             note = ("One observation of one star, a sequence of frames in 2 wavelength channels.\n"
                     "It holds no labels, nobody knows where the planets are.")
+        elif phase == "data" and p == len(DATA_PLAN) - 1:
+            note = ("The sequences are split into training and validation, whole sequences on each side.\n"
+                    "The model sees one frame at a time, with the median and spread of the other frames of its sequence.")
         elif phase == "data":
             note = ("Each observation is a sequence of frames of one star in 2 wavelength channels, a 4D cube.\n"
                     "The sequences are split into training and validation, whole sequences on each side.")
