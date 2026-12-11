@@ -10,7 +10,7 @@ SpeckleNet is a deep-learning pipeline to detect exoplanet signals in telescope 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/dataset_dark.gif">
-  <img alt="A telescope observation is a sequence of frames in which the star sits at the centre, surrounded by speckle noise that can hide a planet; the archive holds several thousand such observations from one instrument, split into training, validation and test, and each of the more than 500 000 training samples is one frame with the median and spread of the other frames of its observation" src="docs/figures/dataset.gif">
+  <img alt="A telescope observation is a sequence of frames in which the star sits at the centre, surrounded by speckle noise that can hide a planet; the archive holds several thousand such observations from one telescope, split into training, validation and test, and each of the more than 500 000 training samples is one frame with the median and spread of the other frames of its observation" src="docs/figures/dataset.gif">
 </picture>
 
 The idea of SpeckleNet was presented at the [In the Spirit of Lyot 6 conference](https://www.youtube.com/watch?v=DTm-stt0hEs) (Caltech, USA, February 2026) and at the [On the shoulders of giants conference](https://indico.ict.inaf.it/event/3326/contributions/25209/) (Turin, Italy, March 2026). However, it is not published yet, which is why this repository contains the code of the whole pipeline but not the scientific results, the observations, the preprocessed dataset or the trained models, which will be released together with the paper.
