@@ -8,6 +8,8 @@
 
 SpeckleNet is a deep-learning algorithm to detect exoplanet signals in telescope observations. The basic principle is that these observations, which are image sequences, are dominated by strong speckle noise that prevents the exoplanet signal from appearing. The goal of SpeckleNet is to use self-supervised inpainting to model this structured noise and remove it from each frame of the sequence without removing the planet. The idea of SpeckleNet was presented at the [In the Spirit of Lyot 6 conference](https://www.youtube.com/watch?v=DTm-stt0hEs) (Caltech, USA, February 2026) and at the [On the shoulders of giants conference](https://indico.ict.inaf.it/event/3326/contributions/25209/) (Turin, Italy, March 2026). However, it is not published yet, which is why this repository contains the code of the whole pipeline but not the scientific results, the observations, the preprocessed dataset or the trained models, which will be released together with the paper.
 
+The following animation summarizes the end-to-end process of SpeckleNet, from the training dataset to the training of the network and the detection of a planet in a new sequence. Nevertheless, for a more detailed explanation of the problem and of the method, see [Why it is hard](#why-it-is-hard), [The idea](#the-idea) and [the method, stage by stage](#the-method-stage-by-stage), and the astronomical background in [docs/background.md](docs/background.md).
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/inpainting_dark.gif">
   <img alt="A masked network inpaints one frame of a real SPHERE sequence in two channels, and the planet it cannot reconstruct remains in the reconstruction error" src="docs/figures/inpainting.gif">
