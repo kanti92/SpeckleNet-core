@@ -59,7 +59,8 @@ OUT = DOCS / "figures" / "inpainting.gif"
 # separation (mas), position angle (deg), contrast
 PLANETS = [(430, 120, 1e-4)]
 BANDS, WAVELENGTHS = ("H2", "H3"), (1.59, 1.67)  # micron
-FIG_W, FIG_H = 12.0, 14.9  # inches
+FIG_W, FIG_H, DPI = 12.0, 14.9, 80  # inches
+CROP = {"dataset": (14.5, 10.3), "model": (11.62, 0.0)}  # the rows of the figure kept by each part, in inches
 FOV, SEED, FRAME = 128, 0, 0
 N_PASSES, CANDIDATES, SLOW = 24, 6, 3  # passes, draws per pass, passes shown in two steps (mask, then prediction)
 EDGE, RING, STAR = "#7fe3ff", "#7fe3ff", "#ffd84a"
@@ -218,6 +219,8 @@ def main():
     ap.add_argument("--device", default=None)
     ap.add_argument("--out", default=str(OUT))
     ap.add_argument("--theme", choices=sorted(THEMES), default="light")
+    ap.add_argument("--part", choices=sorted(CROP), default="model",
+                    help="dataset: the first section alone; model: training and inference")
     ap.add_argument("--cache", default=None, help="where the adapted network and the sequence are kept")
     args = ap.parse_args()
     P.update(THEMES[args.theme])
@@ -435,9 +438,9 @@ def main():
         level, n_shown, split, _ = DATA_PLAN[p] if active else (-1, len(gallery), True, 0)
         t_front = int(round(p / (len(DATA_PLAN) - 1) * (T - 1))) if active else 0
         side, step, y, n_back, x0 = 1.45, 0.08, 11.4, 6, 0.5
-        fig.text(0.4 / FIG_W, 13.72 / FIG_H, "One sequence is a 4D cube", ha="left", fontsize=11.5,
+        fig.text(0.4 / FIG_W, 13.72 / FIG_H, "A telescope observation", ha="left", fontsize=11.5,
                  fontweight="bold", color=P["text"])
-        fig.text(0.4 / FIG_W, 13.5 / FIG_H, f"(channels, time, height, width) = (2, {T}, {FOV}, {FOV})",
+        fig.text(0.4 / FIG_W, 13.5 / FIG_H, f"a 4D cube (channels, time, height, width) = (2, {T}, {FOV}, {FOV})",
                  ha="left", fontsize=9.5, color=P["sub"], family="monospace")
         ts = [(t_front + 5 * d) % T for d in range(n_back)]
         front = stack(fig, x0, y, side, [seq2[0][t] for t in ts], *data_lohi[0], step)
@@ -481,7 +484,7 @@ def main():
                                            color=colour, lw=1.3, connectionstyle="arc3,rad=0.12", zorder=30))
         # many sequences, revealed row by row, then split by sequence
         if n_shown:
-            fig.text(8.85 / FIG_W, 13.37 / FIG_H, f"{N_SEQUENCES} sequences", ha="center", fontsize=11.5,
+            fig.text(8.85 / FIG_W, 13.37 / FIG_H, f"The training set · {N_SEQUENCES} sequences", ha="center", fontsize=11.5,
                      fontweight="bold", color=P["text"])
         if split:
             fig.text(8.72 / FIG_W, 13.13 / FIG_H, f"training {100 - round(100 * VAL_FRAC)} %", ha="right",
@@ -505,15 +508,18 @@ def main():
             fade(fig, 11.08, 14.42)
 
     def picture(phase, j=0, k=0, show_fill=False, end=False, p=0):
-        fig = plt.figure(figsize=(FIG_W, FIG_H), dpi=80)
+        fig = plt.figure(figsize=(FIG_W, FIG_H), dpi=DPI)
         fig.patch.set_facecolor(P["bg"])
-        fig.text(0.5, 1 - 0.3 / FIG_H, "Self-supervised masked inpainting  ·  what the network cannot reconstruct "
-                 "is the signal", ha="center", va="center", fontsize=14.5, fontweight="bold", color=P["text"])
-        for y0, y1 in ((11.08, 14.42), (7.33, 11.02), (0.72, 7.27)):
-            card(fig, y0, y1)
-        dataset_section(fig, p, phase == "data")
-        training_section(fig, j if phase == "train" else (0 if phase == "data" else len(epochs) - 1), phase == "train")
-        inference_section(fig, k, show_fill, end, phase == "infer")
+        if args.part == "dataset":
+            card(fig, 11.08, 14.42)
+            dataset_section(fig, p, True)
+        else:
+            fig.text(0.5, 11.32 / FIG_H, "Self-supervised masked inpainting  ·  what the network cannot reconstruct "
+                     "is the signal", ha="center", va="center", fontsize=14.5, fontweight="bold", color=P["text"])
+            for y0, y1 in ((7.33, 11.02), (0.72, 7.27)):
+                card(fig, y0, y1)
+            training_section(fig, j if phase == "train" else len(epochs) - 1, phase == "train")
+            inference_section(fig, k, show_fill, end, phase == "infer")
         if phase == "data" and DATA_PLAN[p][0] >= 0:
             note = ("One observation of one star, a sequence of frames in 2 wavelength channels.\n"
                     "It holds no labels, nobody knows where the planets are.")
@@ -532,30 +538,34 @@ def main():
             state = (f"{cov:.0f} % of the pixels predicted" if cov < 100 else
                      f"every pixel predicted, {masks[: k + 1].sum(0)[:, valid].mean():.1f} times on average")
             note = f"Pass {k + 1} of {n}  ·  {names[k]}\n{state}"
-        fig.text(0.5, 0.08 / FIG_H, note, ha="center", va="bottom", fontsize=11.5, color=P["text2"], linespacing=1.45)
+        note_y = 10.38 if args.part == "dataset" else 0.08
+        fig.text(0.5, note_y / FIG_H, note, ha="center", va="bottom", fontsize=11.5, color=P["text2"],
+                 linespacing=1.45)
         fig.canvas.draw()
         im = Image.fromarray(np.asarray(fig.canvas.buffer_rgba())[..., :3].copy())
         plt.close(fig)
-        return im
+        top, bottom = CROP[args.part]  # inches from the bottom of the figure
+        return im.crop((0, round((FIG_H - top) * DPI), im.width, round((FIG_H - bottom) * DPI)))
 
     frames, durations = [], []
-    for p, (*_, ms) in enumerate(DATA_PLAN):
-        frames.append(picture("data", p=p)), durations.append(ms)
-    first_train = len(frames)
-    for j in range(len(epochs)):
-        frames.append(picture("train", j=j)), durations.append(TRAIN_MS)
-    durations[first_train], durations[-1] = TRAIN_START_MS, TRAIN_HOLD_MS
-    for k in range(n):
-        if k < SLOW:
-            frames.append(picture("infer", k=k)), durations.append(SLOW_MS)
-            frames.append(picture("infer", k=k, show_fill=True)), durations.append(SLOW_MS)
-        else:
-            frames.append(picture("infer", k=k, show_fill=True)), durations.append(FAST_MS)
-    durations[-1] = END_MS
-    frames.append(picture("infer", k=n - 1, show_fill=True, end=True)), durations.append(HOLD_MS)
+    if args.part == "dataset":
+        for p, (*_, ms) in enumerate(DATA_PLAN):
+            frames.append(picture("data", p=p)), durations.append(ms)
+    else:
+        for j in range(len(epochs)):
+            frames.append(picture("train", j=j)), durations.append(TRAIN_MS)
+        durations[0], durations[-1] = TRAIN_START_MS, TRAIN_HOLD_MS
+        for k in range(n):
+            if k < SLOW:
+                frames.append(picture("infer", k=k)), durations.append(SLOW_MS)
+                frames.append(picture("infer", k=k, show_fill=True)), durations.append(SLOW_MS)
+            else:
+                frames.append(picture("infer", k=k, show_fill=True)), durations.append(FAST_MS)
+        durations[-1] = END_MS
+        frames.append(picture("infer", k=n - 1, show_fill=True, end=True)), durations.append(HOLD_MS)
 
     sheet = Image.new("RGB", (frames[0].width, 3 * frames[0].height))
-    for i, f in enumerate((frames[0], frames[first_train + len(epochs) + 1], frames[-1])):
+    for i, f in enumerate((frames[0], frames[len(frames) // 2], frames[-1])):
         sheet.paste(f, (0, i * f.height))
     palette = sheet.quantize(colors=223, method=Image.Quantize.MEDIANCUT)
     greys = [int(v) for v in np.linspace(0, 255, 22) for _ in range(3)]  # the text
