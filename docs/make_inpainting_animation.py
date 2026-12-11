@@ -12,7 +12,8 @@ the animation of the README uses.
 
 An opening scene shows the input, a stack of frames, and plays the sequence of the first channel with a circle on the
 planet, which turns with the sky while the speckle noise stays tied to the telescope. Then the network inpaints
-the first frame pass by pass, in both channels. At every pass a mask drawn by ``MaskSampler``
+the first frame pass by pass, in both channels, under a strip showing what the network is given (the masked
+frame and the context channels, the median and spread of the frames in which the planet has moved away). At every pass a mask drawn by ``MaskSampler``
 with the geometry of the training (annuli hiding half of the field at a random radial offset, the same annuli in both
 channels, independent ones or complementary ones) hides part of the frame, the network predicts the hidden pixels
 from the visible ones and from the context channels of the sequence, and the prediction of a pixel is the mean over
@@ -52,7 +53,8 @@ DOCS = Path(__file__).resolve().parent
 OUT = DOCS / "figures" / "inpainting.gif"
 # separation (mas), position angle (deg), contrast
 PLANETS = [(430, 120, 1e-4)]
-BANDS = ("H2", "H3")
+BANDS, WAVELENGTHS = ("H2", "H3"), (1.59, 1.67)  # micron
+FIG_W, FIG_H, BODY_H = 12.0, 10.0, 8.3  # inches; the panels use the lower BODY_H
 FOV, SEED, FRAME = 128, 0, 0
 N_PASSES, CANDIDATES, SLOW = 24, 6, 3  # passes, draws per pass, passes shown in two steps (mask, then prediction)
 HIDDEN, EDGE, EMPTY, RING, STAR, TEXT = "#8d96a3", "#7fe3ff", "#eef0f3", "#7fe3ff", "#ffd84a", "#222222"
@@ -120,7 +122,8 @@ def inpaint(model, adi, normalizer, sampler, run_cfg):
     xb = torch.as_tensor(x[:, FRAME][None], dtype=torch.float32)
     with torch.no_grad():
         preds = [model.predict_batch(xb, torch.as_tensor(m)[None])[0].float().numpy() for m in masks]
-    return norm.cube[:, FRAME], np.stack(masks), names, np.stack(preds), valid.astype(bool)
+    ctx = x[norm.cube.shape[0]:, FRAME]
+    return norm.cube[:, FRAME], ctx, np.stack(masks), names, np.stack(preds), valid.astype(bool)
 
 
 def main():
@@ -134,7 +137,7 @@ def main():
     args = ap.parse_args()
 
     adi, model, sampler, normalizer, run_cfg = prepare(args.cube, args.run, args.ttt, args.device, args.cache)
-    norm, masks, names, preds, valid = inpaint(model, adi, normalizer, sampler, run_cfg)
+    norm, ctx, masks, names, preds, valid = inpaint(model, adi, normalizer, sampler, run_cfg)
     raw, C, n = adi.cube[:, FRAME], adi.n_bands, len(masks)
 
     # running mean of the prediction over the passes in which each pixel was hidden, and its residual
@@ -171,8 +174,12 @@ def main():
         r = adi.mas_to_px(sep)
         planets.append((half + r * np.cos(th), half + r * np.sin(th), c))
 
+    def Y(f, off=0.0):
+        """A height given as a fraction of the BODY_H layout, as a fraction of the figure (``off`` in inches)."""
+        return (f * BODY_H + off) / FIG_H
+
     def headline(fig):
-        fig.text(0.5, 0.955, "Self-supervised masked inpainting  ·  what the network cannot reconstruct is the signal",
+        fig.text(0.5, 1 - 0.4 / FIG_H, "Self-supervised masked inpainting  ·  what the network cannot reconstruct is the signal",
                  ha="center", va="center", fontsize=14, fontweight="bold", color=TEXT)
 
     # the whole sequence of channel 1, for the opening scene
@@ -191,20 +198,21 @@ def main():
     def intro(j, closing=False):
         """Opening scene: the input is a sequence in which the speckles stay put and the planet turns."""
         t = shown[j]
-        fig = plt.figure(figsize=(12.0, 8.3), dpi=88)
+        fig = plt.figure(figsize=(FIG_W, FIG_H), dpi=88)
         fig.patch.set_facecolor("white")
         headline(fig)
+        off = 0.75  # inches, to centre the scene under the headline
         # the input tensor, drawn as a stack of frames
-        side, aspect = 0.2, 12.0 / 8.3
+        side, aspect = 0.2, FIG_W / FIG_H
         for i, tt in enumerate(np.linspace(0, seq.shape[0] - 1, 7).round().astype(int)[::-1]):
-            ax = fig.add_axes((0.05 + 0.024 * (6 - i), 0.3 + 0.034 * (6 - i), side, side * aspect))
+            ax = fig.add_axes((0.05 + 0.024 * (6 - i), Y(0.3 + 0.034 * (6 - i), off), side, side * aspect))
             show_frame(ax, tt)
             ax.add_patch(plt.Circle((half, half), r_out, fill=False, color="white", lw=2.2))
-        fig.text(0.19, 0.2, "Input  ·  a sequence of frames of one star\nT frames × 2 wavelength channels\n"
+        fig.text(0.19, Y(0.2, off), "Input  ·  a sequence of frames of one star\nT frames × 2 wavelength channels\n"
                  "(like the colour channels of an image)", ha="center", va="top", fontsize=12, color="#333",
                  linespacing=1.5)
         # one frame after the other: the speckles stay, the planet turns with the sky
-        ax = fig.add_axes((0.5, 0.2, 0.4, 0.4 * aspect))
+        ax = fig.add_axes((0.5, Y(0.2, off), 0.4, 0.4 * aspect))
         show_frame(ax, t)
         ax.plot([half], [half], marker="*", ms=20, color=STAR, mec="#333", mew=0.8, zorder=5)
         for sep, pa, _ in PLANETS:
@@ -216,27 +224,69 @@ def main():
             ax.add_patch(plt.Circle((x, y), ring, fill=False, color=RING, lw=2.0))
             ax.text(x, y + ring + 1.5, "planet", color="white", ha="center", va="bottom", fontsize=12,
                     fontweight="bold", path_effects=[withStroke(linewidth=2.6, foreground="#222")])
-        fig.text(0.7, 0.86, f"Frame {t + 1} of {seq.shape[0]}  ·  channel 1", ha="center", fontsize=12.5,
+        fig.text(0.7, Y(0.86, off), f"Frame {t + 1} of {seq.shape[0]}  ·  channel 1", ha="center", fontsize=12.5,
                  fontweight="bold", color=TEXT)
-        fig.text(0.7, 0.83, "the speckle noise is tied to the telescope, the planet turns with the sky", ha="center",
+        fig.text(0.7, Y(0.83, off), "the speckle noise is tied to the telescope, the planet turns with the sky", ha="center",
                  fontsize=11.5, color="#555")
         note = ("The network learns what is fixed and correlated across frames and channels.\n"
                 "The planet is not, so it cannot be reconstructed and stays in the error."
                 if closing else "During the night the sky rotates, and the planet with it, while the speckle noise "
                 "stays tied to the telescope.\nThe planet is too faint to be seen, the circle shows where it is.")
-        fig.text(0.5, 0.03, note, ha="center", va="bottom", fontsize=12.5, color="#333", linespacing=1.5,
+        fig.text(0.5, Y(0.03, off), note, ha="center", va="bottom", fontsize=12.5, color="#333", linespacing=1.5,
                  fontweight="bold" if closing else "normal")
         fig.canvas.draw()
         im = Image.fromarray(np.asarray(fig.canvas.buffer_rgba())[..., :3].copy())
         plt.close(fig)
         return im
 
+    def thumb(fig, x, y, image, lo_, hi_, hidden=None):
+        side = 1.15  # inches
+        ax = fig.add_axes((x, y, side / FIG_W, side / FIG_H))
+        ax.imshow(np.where(disc, image, np.nan)[sl], origin="lower", cmap=cmap, vmin=lo_, vmax=hi_,
+                  interpolation="nearest")
+        if hidden is not None:
+            over = grey.copy()
+            over[..., 3] = 0.93 * hidden[sl]
+            ax.imshow(over, origin="lower", interpolation="nearest")
+        ax.set_xticks([]), ax.set_yticks([])
+        ax.set_xlim(-0.5, 2 * half + 0.5), ax.set_ylim(-0.5, 2 * half + 0.5)
+        for sp in ax.spines.values():
+            sp.set_visible(False)
+        return x + side / FIG_W / 2
+
+    spread = ctx[C]
+    s_lo, s_hi = np.percentile(spread[sl][field], 1), np.percentile(spread[sl][field], 99.7)
+
+    def inputs_strip(fig, k, end):
+        """What the network is given for one channel, and what it returns."""
+        y0, y_lab = 7.8 / FIG_H, 7.72 / FIG_H
+        fig.text(0.5, 9.17 / FIG_H, "Network input, for each channel  ·  the masked frame, plus the median and spread "
+                 "of the frames in which the planet has moved away", ha="center", va="center", fontsize=11.5,
+                 color="#444")
+        labels = ("masked frame (a)", "median, other frames", "spread, other frames")
+        images = ((norm[0], lo[0], hi[0], None if end else masks[k][0]), (ctx[0], lo[0], hi[0], None),
+                  (spread, s_lo, s_hi, None))
+        xs = (0.15, 0.33, 0.51)
+        for i, (x, lab, (im, a, b, hid)) in enumerate(zip(xs, labels, images)):
+            xc = thumb(fig, x, y0, im, a, b, hid)
+            fig.text(xc, y_lab, lab, ha="center", va="top", fontsize=10.5, color="#555")
+            if i < 2:
+                fig.text(x + 0.138, y0 + 0.575 / FIG_H, "+", ha="center", va="center", fontsize=22, color="#444")
+        yc = y0 + 0.575 / FIG_H
+        fig.text(0.66, yc, "→", ha="center", va="center", fontsize=24, color="#444")
+        fig.text(0.735, yc, "U-Net", ha="center", va="center", fontsize=14, fontweight="bold", color="white",
+                 bbox=dict(boxstyle="round,pad=0.6", fc="#3b4b63", ec="none"))
+        fig.text(0.81, yc, "→", ha="center", va="center", fontsize=24, color="#444")
+        fig.text(0.84, yc, "the hidden pixels\n(b)", ha="left", va="center", fontsize=11.5, color="#333",
+                 linespacing=1.4)
+
     def picture(k, show_fill, end=False):
         """Pass ``k`` with its mask; ``show_fill`` adds its prediction; ``end`` is the closing picture."""
         mean, res, filled = states[k] if show_fill else (states[k - 1] if k > 0 else (None, None, None))
-        fig = plt.figure(figsize=(12.0, 8.3), dpi=88)
+        fig = plt.figure(figsize=(FIG_W, FIG_H), dpi=88)
         fig.patch.set_facecolor("white")
-        w, gap, left, h, bottoms = 0.26, 0.07, 0.06, 0.352, (0.462, 0.092)
+        inputs_strip(fig, k, end)
+        w, gap, left, h, bottoms = 0.26, 0.07, 0.06, Y(0.352), (Y(0.462), Y(0.092))
         titles = (("(a) Input frame, masked", "star + speckle noise + hidden planet"),
                   ("(b) Reconstruction", "only speckle noise"), ("(c) Reconstruction error", "planet revealed"))
         for c, bottom in enumerate(bottoms):
@@ -246,7 +296,7 @@ def main():
                          fontsize=30, color="#444")
             fig.text(left / 2 - 0.007, bottom + h / 2, f"Channel {c + 1}", ha="center", va="center", rotation=90,
                      fontsize=14, fontweight="bold", color="#333")
-            fig.text(left / 2 + 0.013, bottom + h / 2, f"{BANDS[c]} band", ha="center", va="center", rotation=90,
+            fig.text(left / 2 + 0.013, bottom + h / 2, f"wavelength {WAVELENGTHS[c]} µm ({BANDS[c]})", ha="center", va="center", rotation=90,
                      fontsize=11, color="#666")
             axes[0].imshow(np.where(disc, norm[c], np.nan)[sl], origin="lower", cmap=cmap, vmin=lo[c], vmax=hi[c],
                            interpolation="nearest")
@@ -276,9 +326,9 @@ def main():
                 ax.plot([half], [half], marker="*", ms=16, color=STAR, mec="#333", mew=0.8, zorder=5)
                 if c == 0:
                     x0 = left + i * (w + gap) + w / 2
-                    fig.text(x0, bottom + h + 0.053, titles[i][0], ha="center", fontsize=12.5, fontweight="bold",
+                    fig.text(x0, bottom + h + Y(0.053), titles[i][0], ha="center", fontsize=12.5, fontweight="bold",
                              color=TEXT)
-                    fig.text(x0, bottom + h + 0.02, titles[i][1], ha="center", fontsize=11.5, color="#555")
+                    fig.text(x0, bottom + h + Y(0.02), titles[i][1], ha="center", fontsize=11.5, color="#555")
             if end:
                 for x, y, contrast in planets:
                     axes[2].add_patch(plt.Circle((x, y), ring, fill=False, color=RING, lw=2.0))
@@ -286,7 +336,7 @@ def main():
                                  fontweight="bold", path_effects=[withStroke(linewidth=2.6, foreground="#222")])
         headline(fig)
         if end:
-            note = ("The planet cannot be predicted from its surroundings, so it remains in the residual.\n"
+            note = ("The planet cannot be predicted from its surroundings, so it remains in the reconstruction error.\n"
                     f"Circle: a fake planet {contrast_text(PLANETS[0][2])} times as bright as the star, injected at "
                     f"{PLANETS[0][0] / 1000:.2f}″.")
         else:
