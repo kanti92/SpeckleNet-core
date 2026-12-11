@@ -60,7 +60,7 @@ OUT = DOCS / "figures" / "inpainting.gif"
 PLANETS = [(430, 120, 1e-4)]
 BANDS, WAVELENGTHS = ("H2", "H3"), (1.59, 1.67)  # micron
 FIG_W, FIG_H, DPI = 12.0, 14.9, 80  # inches
-CROP = {"dataset": (14.5, 10.95), "training": (11.08, 7.27), "model": (11.62, 0.0)}  # the rows of the figure kept by each part, in inches
+CROP = {"dataset": (14.5, 10.95), "training": (11.08, 7.27), "models": (11.08, 5.49), "model": (11.62, 0.0)}  # the rows of the figure kept by each part, in inches
 FOV, SEED, FRAME = 128, 0, 0
 N_PASSES, CANDIDATES, SLOW = 24, 6, 3  # passes, draws per pass, passes shown in two steps (mask, then prediction)
 EDGE, RING, STAR = "#7fe3ff", "#7fe3ff", "#ffd84a"
@@ -84,6 +84,9 @@ ARCHIVE_SIZE, N_SAMPLES = "we use several thousand observations from one telesco
 # sizes of the real data, shown in the labels: the archive frames are 301 x 301 px, the band-H training
 # samples are cropped to 192 x 192 px (the pictures here are computed on a 128 px crop to stay fast)
 OBS_PX, INPUT_PX = 301, 192
+# the models part: the stages of the U-Net shown one by one, then the steps of the diffusion strip
+N_UNET, UNET_MS, DIFF_MS = 11, 650, 900
+DIFF_T = (1.0, 0.8, 0.6, 0.4, 0.2, 0.0)  # noise level of each step shown (1 = pure noise, 0 = clean)
 VAL_FRAC, N_ICONS = 0.1, 18  # the share of sequences kept for validation; icons drawn in the first section
 MODES = {"shared": "same mask in both channels", "independent": "a different mask in each channel",
          "complementary": "complementary masks"}
@@ -211,6 +214,33 @@ def training_views(train_run, train_cube, sampler, normalizer, run_cfg):
     return norm.cube[:, t], x[:, t], t, mask, epochs, preds, history, norm.cube
 
 
+def unet_views(train_run, x_t, mask, weights):
+    """The output of the trained U-Net for one sample and its activations, level by level, from the encoder to
+    the decoder: ``[(name, channels, side, three maps)]`` (the three channels of largest spread)."""
+    model, *_ = pipeline.load_run(train_run, "cpu", weights=weights)
+    model.eval()
+    net, maps = model.net, []
+
+    def keep(name):
+        def hook(_module, _inputs, out):
+            maps.append((name, out[0].detach().float().numpy()))
+        return hook
+
+    hooks = [b.register_forward_hook(keep(f"enc{i}")) for i, b in enumerate(net.enc)]
+    hooks.append(net.bottleneck.register_forward_hook(keep("latent")))
+    hooks += [b.register_forward_hook(keep(f"dec{i}")) for i, b in enumerate(net.dec)]
+    xb, mb = torch.as_tensor(x_t[None], dtype=torch.float32), torch.as_tensor(mask)[None]
+    with torch.no_grad():
+        pred = model(xb, mb)[0].float().numpy()
+    for h in hooks:
+        h.remove()
+    views = []
+    for name, a in maps:
+        top = np.argsort(a.reshape(len(a), -1).std(1))[::-1][:3]
+        views.append((name, len(a), a.shape[-1], [a[c] for c in top]))
+    return pred, views
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--cube", default=None)
@@ -226,7 +256,7 @@ def main():
     ap.add_argument("--out", default=str(OUT))
     ap.add_argument("--theme", choices=sorted(THEMES), default="light")
     ap.add_argument("--part", choices=sorted(CROP), default="model",
-                    help="dataset or training: that section alone; model: training and inference")
+                    help="dataset, training or models: that section alone; model: training and inference")
     ap.add_argument("--cache", default=None, help="where the adapted network and the sequence are kept")
     args = ap.parse_args()
     P.update(THEMES[args.theme])
@@ -239,6 +269,20 @@ def main():
     train_cube = args.train_cube or next(c for kind, _, c in data if kind == "train")
     t_frame, t_input, t_index, t_mask, epochs, t_preds, history, t_cube = training_views(args.train_run, train_cube, sampler, normalizer,
                                                                run_cfg)
+
+    if args.part == "models":
+        last = sorted(Path(args.train_run).glob("snap_*.pt"))[-1].name
+        u_pred, u_views = unet_views(args.train_run, t_input, t_mask, last)
+        u_fill = np.where(t_mask, u_pred, t_frame)  # the sample with its hidden pixels filled in
+        rng_d = np.random.default_rng(SEED + 3)
+        hh, ww = t_frame.shape[-2:]
+        iy, ix = np.indices((hh, ww))
+        rr = np.hypot(iy - hh // 2, ix - ww // 2).astype(int)
+        prof = np.array([[f[rr == r].std() if (rr == r).any() else 0.0 for r in range(rr.max() + 1)]
+                         for f in t_frame])
+        noise = rng_d.standard_normal(t_frame.shape) * np.stack([pc[rr] for pc in prof])
+        # schematic diffusion: the hidden pixels move from noise to the filled-in values, the visible ones stay
+        d_steps = [np.where(t_mask, np.sqrt(1 - lv ** 2) * u_fill + lv * noise, t_frame) for lv in DIFF_T]
 
     # running mean of the prediction over the passes in which each pixel was hidden, and its residual
     sums, counts, states = np.zeros(norm.shape), np.zeros(norm.shape, int), []
@@ -368,6 +412,120 @@ def main():
                  fontsize=11.5, fontweight="bold", color=P["accent_text"])
         if not active:
             fade(fig, 7.33, 11.02)
+
+    def models_section(fig, j, k):
+        """Section 2: one training sample through the U-Net, stage ``j`` reached, then the same inpainting by
+        diffusion, step ``k`` reached (schematic, -1 before it starts)."""
+        header(fig, 10.85, "2", "Models", "two ways to fill in the hidden pixels of a training sample", True)
+        fsize = {128: 0.8, 64: 0.62, 32: 0.48, 16: 0.38, 8: 0.3}
+        step, yc = 0.05, 9.05
+        fig.text(0.4 / FIG_W, 10.38 / FIG_H, "U-Net  ·  one pass", ha="left", fontsize=12, fontweight="bold",
+                 color=P["text"])
+        fig.text(0.4 / FIG_W, 10.15 / FIG_H, "encoder → latent space → decoder (the numbers are feature channels), every hidden pixel "
+                 "predicted at once", ha="left", fontsize=10, color=P["sub"])
+
+        def arrow(x0, x1, y, colour):
+            fig.add_artist(FancyArrowPatch((x0 / FIG_W, y / FIG_H), (x1 / FIG_W, y / FIG_H), transform=fig.transFigure,
+                                           arrowstyle="-|>", mutation_scale=9, color=colour, lw=1.0))
+
+        # the input: the 7 channels of the sample, the bands masked in front
+        s_in = 1.25
+        for d in range(len(t_input) - 1, -1, -1):
+            ax = box(fig, 0.4 + d * 0.035, yc - s_in / 2 + d * 0.035 - 0.15, s_in, s_in)
+            a_, b_ = (0.0, 1.0) if d == len(t_input) - 1 else in_lohi[d]
+            show(ax, t_input[d], a_, b_)
+            if d < len(t_mask):
+                hide(ax, t_mask[d])
+            ax.add_patch(plt.Circle((half, half), r_out, fill=False, color=P["card"], lw=1.4))
+            frame_axes_plain(ax)
+        fig.text((0.4 + s_in / 2) / FIG_W, (yc - s_in / 2 - 0.32) / FIG_H, "masked sample", ha="center",
+                 va="top", fontsize=9.5, fontweight="bold", color=P["text2"])
+        # the activations, level by level
+        x, places = 2.05, []
+        for i, (name, n_ch, side_px, maps) in enumerate(u_views):
+            sd = fsize.get(side_px, 0.3)
+            reached = j >= i + 1
+            for d in range(len(maps) - 1, -1, -1):
+                ax = box(fig, x + d * step, yc - sd / 2 + d * step - 0.05, sd, sd)
+                if reached:
+                    m = maps[d]
+                    ax.imshow(m, origin="lower", cmap="viridis", vmin=np.percentile(m, 1),
+                              vmax=np.percentile(m, 99), interpolation="nearest")
+                else:
+                    ax.set_facecolor(P["card"])
+                for sp in ax.spines.values():
+                    sp.set_color(P["border"] if not reached else P["card"]), sp.set_linewidth(0.8)
+            fig.text((x + sd / 2 + step) / FIG_W, (yc - sd / 2 - 0.17) / FIG_H, f"{n_ch}", ha="center", va="top",
+                     fontsize=8, color=P["sub"] if reached else P["inactive"])
+            places.append((x, sd))
+            x += sd + 2 * step + 0.24
+        # encoder, latent space and decoder under the stacks, skip connections over them
+        n_lv = (len(u_views) - 1) // 2
+        groups = (("encoder", 0, n_lv - 1), ("latent space", n_lv, n_lv), ("decoder", n_lv + 1, 2 * n_lv))
+        for label, a_, b_ in groups:
+            x0_, x1_ = places[a_][0], places[b_][0] + places[b_][1] + 2 * step
+            yb = yc - 0.78
+            fig.add_artist(plt.Line2D([x0_ / FIG_W, x1_ / FIG_W], [yb / FIG_H, yb / FIG_H], transform=fig.transFigure,
+                                      color=P["sub"], lw=0.8))
+            fig.text((x0_ + x1_) / 2 / FIG_W, (yb - 0.06) / FIG_H, label, ha="center", va="top", fontsize=9.5,
+                     fontweight="bold", color=P["accent_text"] if label == "latent space" else P["text2"])
+        for i in range(n_lv):
+            (xa, sa), (xb_, sb) = places[i], places[2 * n_lv - i]
+            xa, xb_ = xa + sa / 2 + step, xb_ + sb / 2 + step
+            ta, tb, hy = yc + sa / 2 + 0.08, yc + sb / 2 + 0.08, 9.8 - 0.09 * i
+            fig.add_artist(plt.Line2D([xa / FIG_W, xa / FIG_W, xb_ / FIG_W, xb_ / FIG_W],
+                                      [ta / FIG_H, hy / FIG_H, hy / FIG_H, (tb + 0.12) / FIG_H],
+                                      transform=fig.transFigure, color=P["inactive"], lw=0.8, ls=(0, (3, 2))))
+            fig.add_artist(FancyArrowPatch((xb_ / FIG_W, (tb + 0.13) / FIG_H), (xb_ / FIG_W, tb / FIG_H),
+                                           transform=fig.transFigure, arrowstyle="-|>", mutation_scale=7,
+                                           color=P["inactive"], lw=0.8))
+        lat_x = places[n_lv][0] + places[n_lv][1] / 2 + step
+        fig.text(lat_x / FIG_W, 9.83 / FIG_H, "skip connections", ha="center", va="bottom", fontsize=8,
+                 color=P["sub"])
+        for i in range(len(places) - 1):
+            arrow(places[i][0] + places[i][1] + 2 * step + 0.03, places[i + 1][0] - 0.03, yc,
+                  P["accent_text"] if j >= i + 2 else P["inactive"])
+        arrow(0.4 + s_in + 6 * 0.035 + 0.03, places[0][0] - 0.03, yc, P["accent_text"] if j >= 1 else P["inactive"])
+        # the output: the sample with its hidden pixels filled in
+        x_out = places[-1][0] + places[-1][1] + 2 * step + 0.32
+        arrow(x_out - 0.29, x_out - 0.03, yc, P["accent_text"] if j >= N_UNET - 1 else P["inactive"])
+        ax = box(fig, x_out, yc - s_in / 2 - 0.15, s_in, s_in)
+        if j >= N_UNET - 1:
+            show(ax, u_fill[0], t_lo, t_hi)
+            ax.contour(t_mask[0][sl].astype(float), levels=[0.5], colors=EDGE, linewidths=0.7)
+        else:
+            ax.imshow(empty, origin="lower", interpolation="nearest")
+        frame_axes(ax)
+        fig.text((x_out + s_in / 2) / FIG_W, (yc - s_in / 2 - 0.32) / FIG_H, "hidden pixels filled in",
+                 ha="center", va="top", fontsize=9.5, fontweight="bold", color=P["text2"])
+
+        # diffusion: the hidden pixels go from noise to the filled-in values in many small steps
+        yb_t = 7.62
+        fig.text(0.4 / FIG_W, yb_t / FIG_H, "Diffusion  ·  many small steps", ha="left", fontsize=12,
+                 fontweight="bold", color=P["text"])
+        fig.text(3.3 / FIG_W, yb_t / FIG_H, "in development, schematic", ha="left", fontsize=10,
+                 color=P["orange"])
+        fig.text(0.4 / FIG_W, (yb_t - 0.23) / FIG_H, "the hidden pixels start as noise, and at each step a network "
+                 "that sees the visible pixels removes part of it", ha="left", fontsize=10, color=P["sub"])
+        s_d, pitch_d, y_d = 1.25, 1.6, 5.95
+        for i, lv in enumerate(DIFF_T):
+            xd = 0.4 + i * pitch_d
+            ax = box(fig, xd, y_d, s_d, s_d)
+            if i <= k:
+                show(ax, d_steps[i][0], t_lo, t_hi)
+            else:
+                ax.imshow(empty, origin="lower", interpolation="nearest")
+            frame_axes_plain(ax)
+            fig.text((xd + s_d / 2) / FIG_W, (y_d - 0.1) / FIG_H, f"{round(100 * lv)} % noise", ha="center",
+                     va="top", fontsize=8.5, color=P["sub"] if i <= k else P["inactive"])
+            if i:
+                arrow(xd - pitch_d + s_d + 0.05, xd - 0.05, y_d + s_d / 2, P["accent_text"] if i <= k else P["inactive"])
+        xn = 9.45  # the network box is centred at xn + 1.25
+        fig.text((xn + 1.25) / FIG_W, (y_d + s_d / 2 + 0.12) / FIG_H, "denoising network", ha="center", va="center",
+                 fontsize=10.5, fontweight="bold", color="white",
+                 bbox=dict(boxstyle="round,pad=0.45", fc=P["accent"], ec="none"))
+        fig.text((xn + 1.25) / FIG_W, (y_d + s_d / 2 - 0.3) / FIG_H, "a U-Net or a transformer,\nthe same one at "
+                 "every step", ha="center", va="top", fontsize=8.5, color=P["sub"], linespacing=1.3)
 
     def inference_section(fig, k, show_fill, end, active):
         """Section 2: the new sequence, inpainted pass by pass in both channels."""
@@ -578,6 +736,9 @@ def main():
         elif args.part == "training":
             card(fig, 7.33, 11.02)
             training_section(fig, j, True)
+        elif args.part == "models":
+            card(fig, 5.55, 11.02)
+            models_section(fig, j, k)
         else:
             fig.text(0.5, 11.32 / FIG_H, "Self-supervised masked inpainting  ·  what the network cannot reconstruct "
                      "is the signal", ha="center", va="center", fontsize=14.5, fontweight="bold", color=P["text"])
@@ -585,8 +746,8 @@ def main():
                 card(fig, y0, y1)
             training_section(fig, j if phase == "train" else len(epochs) - 1, phase == "train")
             inference_section(fig, k, show_fill, end, phase == "infer")
-        if phase == "data":
-            note = None  # the dataset part carries no caption
+        if phase in ("data", "models"):
+            note = None  # these parts carry no caption
         elif phase == "train":
             note = ("The network learns to fill in hidden parts of frames from the rest of the sequence.\n"
                     "Speckle noise is structured, so it can be predicted.")
@@ -617,6 +778,14 @@ def main():
         for j in range(len(epochs)):
             frames.append(picture("train", j=j)), durations.append(TRAIN_MS)
         durations[0], durations[-1] = TRAIN_START_MS, TRAIN_HOLD_MS
+    if args.part == "models":
+        frames, durations = [], []
+        for j in range(N_UNET):
+            frames.append(picture("models", j=j, k=-1)), durations.append(UNET_MS)
+        durations[-1] = 1800
+        for k in range(len(DIFF_T)):
+            frames.append(picture("models", j=N_UNET - 1, k=k)), durations.append(DIFF_MS)
+        durations[-1] = 5000
     if args.part == "model":
         for k in range(n):
             if k < SLOW:
