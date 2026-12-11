@@ -80,7 +80,7 @@ TRAIN_START_MS, TRAIN_MS, TRAIN_HOLD_MS = 2500, 1100, 4500
 DATA_PLAN = [(0, 0, False, 2500), (0, 0, False, 1500), (1, 0, False, 2300), (1, 0, False, 2300), (2, 0, False, 2300),
              (2, 0, False, 2300), (3, 0, False, 2600), (3, 0, False, 2600), (3, 6, False, 900), (3, 12, False, 900),
              (3, 18, False, 1200), (3, 18, True, 3500), (3, 18, True, 5000)]
-DATASET_SEQUENCES, DATASET_SAMPLES = "more than 2000 sequences", "more than 500 000 training samples"
+ARCHIVE_SIZE, N_SAMPLES = "more than 2000 telescope observations", "more than 500 000 training samples"
 VAL_FRAC, N_ICONS = 0.1, 18  # the share of sequences kept for validation; icons drawn in the first section
 MODES = {"shared": "same mask in both channels", "independent": "a different mask in each channel",
          "complementary": "complementary masks"}
@@ -435,8 +435,8 @@ def main():
 
     def dataset_section(fig, p, active):
         """Section 1 in three parts: one observation, the training set, and the input of the model."""
-        header(fig, 14.15, "1", "Training dataset", "observations of other stars, no planet labels, only the frames "
-               "themselves", active, text_x=3.05)
+        header(fig, 14.15, "1", "Data", "from telescope observations to training samples, with no planet labels",
+               active, text_x=1.5)
         kind, seq2, _ = data[0]
         T = seq2.shape[1]
         level, n_shown, split, _ = DATA_PLAN[p] if active else (3, len(gallery), True, 0)
@@ -493,7 +493,7 @@ def main():
         # (b) many observations, revealed row by row, then split by sequence
         xb = 4.45
         if n_shown:
-            part_title(xb, "The training set", DATASET_SEQUENCES, f"({DATASET_SAMPLES})")
+            part_title(xb, "Observation archive", ARCHIVE_SIZE, "split by observation")
         if split:
             fig.text(xb / FIG_W, 13.1 / FIG_H, f"training {100 - round(100 * VAL_FRAC)} %", ha="left", fontsize=9,
                      fontweight="bold", color=P["accent_text"])
@@ -512,8 +512,8 @@ def main():
         # (c) one sample, as the model sees it, on the last picture
         if not active or p == len(DATA_PLAN) - 1:
             xc = 8.3
-            part_title(xc, "The model input", "one frame and a summary of the rest of its sequence,",
-                       f"{t_input.shape[0]} channels of {FOV} × {FOV} px")
+            part_title(xc, "The model input", "one frame and a summary of its observation",
+                       f"{t_input.shape[0]} × {FOV} × {FOV}  ·  {N_SAMPLES}")
             groups = (("frame", (0, 1)), ("median, other frames", (2, 3)), ("spread, other frames", (4, 5)),
                       ("frames used", (6,)))
             ts_, gap = 0.55, 0.05
@@ -546,11 +546,12 @@ def main():
             note = ("One observation of one star, a sequence of frames in 2 wavelength channels.\n"
                     "It holds no labels, nobody knows where the planets are.")
         elif phase == "data" and p == len(DATA_PLAN) - 1:
-            note = ("The sequences are split into training and validation, whole sequences on each side.\n"
-                    "The model sees one frame at a time, with the median and spread of the other frames of its sequence.")
+            note = ("The observations are split into training and validation, whole observations on each side.\n"
+                    "The model sees one frame at a time, with the median and spread of the other frames of its "
+                    "observation.")
         elif phase == "data":
             note = ("Each observation is a sequence of frames of one star in 2 wavelength channels, a 4D cube.\n"
-                    "The sequences are split into training and validation, whole sequences on each side.")
+                    "The observations are split into training and validation, whole observations on each side.")
         elif phase == "train":
             note = ("The network learns to fill in hidden parts of frames from the rest of the sequence.\n"
                     "Speckle noise is structured, so it can be predicted.")
