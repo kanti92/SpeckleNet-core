@@ -62,18 +62,6 @@ specklenet ttt      --config configs/train.json   --cube cubes/planet.npz   # ad
 
 The notebook [`notebooks/01_end_to_end_synthetic.ipynb`](notebooks/01_end_to_end_synthetic.ipynb) runs these steps from Python, with the figures, and ends with the contrast curve and the test-time adaptation. It is executed and committed with its outputs, so it can be read without running it. The configuration options, real data and the use of the stages as a library are described in [docs/usage.md](docs/usage.md).
 
-## The method, stage by stage
-
-1. **Data.** Read the sequence, the parallactic angles and the off-axis image of the star (the point-spread function), reject bad frames and bad pixels, recentre, crop to the working field, normalise with a signed logarithm so that a dynamic range of six decades fits a network, compute per-frame context channels from the frames that rotated enough, split by sequence and write one HDF5 file. Also cut square patches for the patch-based models.
-2. **Masking.** Sample what is hidden, annuli of a given width and fill fraction, arcs, wedges, square grids, or the centre disc of a patch, independently per band, shared, or complementary between bands. At inference, a stratified family of masks hides every pixel of the field at least once in K passes.
-3. **Models.** All networks share one contract, they receive the frame with the hidden pixels replaced by a learned token plus a mask channel, and return the prediction. A residual U-Net with group normalisation, the same U-Net reading neighbouring frames through per-pixel attention, a symmetric variant that fills every frame of a group, a bidirectional ConvLSTM, a 3-D U-Net, a masked autoencoder (vision transformer) with optional cross-attention to reference frames, a VideoMAE with tube masking over a window of frames, a dilated ResNet, and the patch-based baselines, U-Net++, the ConStruct U-Net and a denoising variational autoencoder.
-4. **Losses.** A Huber loss on the hidden pixels in units of the noise sigma of each band, plus the temporal-variance loss, the self-supervised signal of angular differential imaging turned into an objective, the derotated residual of a sequence must be constant in time at every sky pixel. A flux-preservation term on injected fake companions is available.
-5. **Training.** One GPU, AdamW with warm-up and cosine schedule, gradient clipping, optional mixed precision, validation on fixed masks so the curve is comparable across epochs, checkpoints and resume. **Test-time training** adapts a trained prior to one sequence by fitting a small group of parameters (the normalisation layers, the last block, the decoder, or everything) on that sequence, with a held-out half of the frames to decide when to stop.
-6. **Inference.** K masked passes per frame, the prediction at each pixel averaged over the passes in which it was hidden, an optional per-pixel ridge gain, denormalisation, derotation and median combination with [VIP](https://github.com/vortex-exoplanet/VIP), and the signal-to-noise map.
-7. **Evaluation.** Fake companions injected with VIP at chosen separations and position angles, a contrast curve from the recovered flux and the noise of the clean image with the small-sample correction of Mawet et al. (2014), and the classical annular PCA as a paired baseline.
-
-Every product is derotated with VIP about VIP's frame centre. The only other rotation in the package is the differentiable one inside the temporal loss, which is checked against VIP in the tests and is never used to measure anything.
-
 ## Repository layout
 
 ```
