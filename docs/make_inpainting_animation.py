@@ -925,14 +925,14 @@ def main():
         # (a) one observation: a (C, T, H, W) cube, the front frame plays the sequence
         side, step, y, n_back, x0 = 1.3, 0.07, 11.45, 6, 0.4
         part_title(0.4, "What does a telescope observation look like?", "a 4D cube (channels, time, height, width)",
-                   f"= (2, {T}, {OBS_PX}, {OBS_PX})", letter="a")
+                   f"= (2, T, {OBS_PX}, {OBS_PX})", letter="a")
         ts = [(t_front + 5 * d) % T for d in range(n_back)]
         front = stack(fig, x0, y, side, [seq2[0][t] for t in ts], *data_lohi[0], step)
         x_arrow = x0 + side + 0.06
         fig.add_artist(FancyArrowPatch((x_arrow / FIG_W, (y + 0.05) / FIG_H),
                                        ((x_arrow + 0.38) / FIG_W, (y + 0.43) / FIG_H), transform=fig.transFigure,
                                        arrowstyle="-|>", mutation_scale=10, color=P["sub"], lw=1.0))
-        fig.text(0.4 / FIG_W, (y - 0.07) / FIG_H, f"channel 1 of 2  ·  time, frame {t_front + 1} of {T}", ha="left",
+        fig.text(0.4 / FIG_W, (y - 0.07) / FIG_H, "channel 1 of 2  ·  up to T = 200 frames per observation", ha="left",
                  va="top", fontsize=8.3, color=P["sub"])
 
         def at(px, py):  # a pixel of the front frame, in inches on the figure
