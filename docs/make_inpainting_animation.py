@@ -1,7 +1,8 @@
 """The three animations of the README, one per ``--part``, each written to ``docs/figures/<part>.gif`` (or
-``<part>_dark.gif`` with ``--theme dark``) unless ``--out`` is given.
+``<part>_dark.gif`` with ``--theme dark``) unless ``--out`` is given (``dataset.png`` for Figure 1, a still image).
 
-``dataset`` (Figure 1). From telescope observations to training samples: one observation as a cube, the archive of
+``dataset`` (Figure 1, a still PNG; a ``.gif`` ``--out`` gives the animated version). From telescope observations
+to training samples: one observation as a cube, the archive of
 sequences split into training, validation and test, and the seven channels of one training sample (the two frames,
 their median and spread over the sequence, and the share of frames used). Needs ``--train-data`` and, for the archive
 icons, ``--gallery`` (a folder of sequences, cached with ``--gallery-cache``).
@@ -393,7 +394,8 @@ def main():
     ap.add_argument("--cache", default=None, help="where the adapted network and the sequence are kept")
     args = ap.parse_args()
     if args.out is None:
-        args.out = str(FIGURES / f"{args.part}{'_dark' if args.theme == 'dark' else ''}.gif")
+        ext = ".png" if args.part == "dataset" else ".gif"  # Figure 1 is a still image
+        args.out = str(FIGURES / f"{args.part}{'_dark' if args.theme == 'dark' else ''}{ext}")
     if args.random_masks:
         global RANDOM_MASKS
         RANDOM_MASKS = True
@@ -1082,6 +1084,12 @@ def main():
         return im.crop((0, round((FIG_H - top) * DPI), im.width, round((FIG_H - bottom) * DPI)))
 
     frames, durations = [], []
+    if args.part == "dataset" and args.out.endswith(".png"):  # Figure 1 is a still: the last picture, full colour
+        global DPI
+        DPI = 2 * DPI  # twice the resolution of the animations, sharp on high-density screens
+        picture("data", p=len(DATA_PLAN) - 1).save(args.out, optimize=True)
+        print(args.out, f"{Path(args.out).stat().st_size / 1e6:.2f} MB, still")
+        return
     if args.part == "dataset":
         for p, (*_, ms) in enumerate(DATA_PLAN):
             frames.append(picture("data", p=p)), durations.append(ms)
