@@ -6,7 +6,7 @@
 [![tests](https://github.com/kanti92/SpeckleNet-core/actions/workflows/tests.yml/badge.svg)](https://github.com/kanti92/SpeckleNet-core/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-SpeckleNet is a deep-learning pipeline for the direct imaging of exoplanets. It builds datasets from telescope observations, trains models on them and runs inference to find planets in new observations. The idea of SpeckleNet was presented at the [In the Spirit of Lyot 6 conference](https://www.youtube.com/watch?v=DTm-stt0hEs) (Caltech, USA, February 2026) and at the [On the shoulders of giants conference](https://indico.ict.inaf.it/event/3326/contributions/25209/) (Turin, Italy, March 2026). For a more detailed explanation of the problem and of exoplanet direct imaging in general, see [docs/background.md](docs/background.md).
+SpeckleNet is a deep-learning pipeline for the direct imaging of exoplanets. It builds datasets from telescope observations, trains models on them and runs inference to find planets in new observations. The idea of SpeckleNet was presented at the [In the Spirit of Lyot 6 conference](https://www.youtube.com/watch?v=DTm-stt0hEs) (Caltech, USA, February 2026) and at the [On the shoulders of giants conference](https://indico.ict.inaf.it/event/3326/contributions/25209/) (Turin, Italy, March 2026). The summary below walks through the data, the training and the inference, and [docs/background.md](docs/background.md) gives a more detailed explanation of the problem and of exoplanet direct imaging in general.
 
 ## Summary
 
