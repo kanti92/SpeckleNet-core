@@ -13,7 +13,7 @@ SpeckleNet is a deep-learning pipeline to directly image exoplanets in high-cont
   <img alt="A telescope observation is a sequence of frames in which the star sits at the centre, surrounded by speckle noise that can hide a planet; the archive holds several thousand such observations from one telescope, split into training, validation and test, and each of the more than 500 000 training samples is one frame with the median and spread of the other frames of its observation" src="docs/figures/dataset.gif">
 </picture>
 
-With this training set, SpeckleNet trains and compares three approaches to inpainting, convolutional encoder–decoders such as the U-Net, masked autoencoders built on vision transformers, and diffusion models, which we are currently building. The following animation shows the three on a training sample, a U-Net and a masked autoencoder (both trained on only four observations, on a laptop) and a schematic of diffusion.
+With this training set, SpeckleNet trains and compares three approaches to inpainting, convolutional encoder–decoders such as the U-Net, masked autoencoders built on vision transformers, and diffusion models, which we are currently building. The following animation shows the three on a training sample.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/models_dark.gif">
