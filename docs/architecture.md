@@ -123,14 +123,16 @@ HDF5 layout written by `build.py`:
 ```python
 class MaskSampler:
     def __init__(self, size, shape="annulus", band_mode="shared", width_px=8, ratio=0.5, gap_px=4,
-                 arc=1.0, n_arcs=1, r_in_px=6, r_out_px=None, layout="cyclic", patch_px=16):
+                 arc=1.0, n_arcs=1, r_in_px=6, r_out_px=None, layout="cyclic", patch_px=16, ratio_spread=0.15):
     def sample(self, batch, n_bands, generator=None) -> torch.BoolTensor (B, C, H, W)     # training masks
     def strata(self, K, n_bands, generator=None) -> torch.BoolTensor (K, C, H, W)          # inference, every valid pixel hidden at least once
     valid: torch.BoolTensor (H, W)                                                         # working field
 ```
 
 Shapes `annulus`, `arc`, `wedge`, `grid` (square patches, for the patch U-Net) and `disc` (the centre disc of a
-patch, for U-Net++ and ConStruct). Band modes `shared`, `independent`, `complementary`, `band`, `mixed`.
+patch, for U-Net++ and ConStruct) and `freeform` (random blobs, brush strokes, arcs and rotated rectangles of
+any size and position, sized by `width_px`, each draw hiding a fraction uniform in `ratio +- ratio_spread`; its
+inference passes are chosen greedily to cover the field). Band modes `shared`, `independent`, `complementary`, `band`, `mixed`.
 `coverage(masks, per_band=False) -> (H, W) int` counts how often each pixel was hidden (the minimum over bands for `(K, C, H, W)` masks, or `(C, H, W)` with `per_band=True`). `strata(K)` with `K >= L / width_px` radial strata hides every valid pixel at least once by construction; inference checks `coverage` anyway and adds passes if needed. Token masks for the MAE family are
 derived from pixel masks with `pixel_to_token_mask(mask, patch)` (a token is hidden when any of its pixels is).
 

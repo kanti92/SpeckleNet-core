@@ -25,7 +25,8 @@ from specklenet_core.masking import (
 SIZE = 64
 # width 4 with a 25-px radial range: three annuli, 12 / 25 = 0.48 of the range, close to the ratio 0.5
 KW = {"annulus": dict(width_px=4, gap_px=4), "arc": dict(width_px=4, gap_px=4, arc=0.5), "wedge": dict(arc=0.25),
-      "grid": dict(patch_px=8), "disc": dict(width_px=8)}
+      "grid": dict(patch_px=8), "disc": dict(width_px=8),
+      "freeform": dict(width_px=4)}
 MODES = ("shared", "independent", "complementary", "band")
 
 
@@ -53,7 +54,8 @@ def test_sample_shape_dtype_and_valid(shape, mode):
 
 
 @pytest.mark.parametrize("shape, expected, tol", [("annulus", 0.48, 0.08), ("arc", 0.24, 0.08), ("wedge", 0.25, 0.06),
-                                                  ("grid", 0.5, 0.06)])
+                                                  ("grid", 0.5, 0.06),
+                                                  ("freeform", 0.5, 0.06)])
 def test_hidden_fraction_near_ratio(shape, expected, tol):
     s = sampler(shape, "shared")
     m = s.sample(64, 2, gen(1))
@@ -61,7 +63,7 @@ def test_hidden_fraction_near_ratio(shape, expected, tol):
     assert abs(frac - expected) < tol, f"{shape}: hidden fraction {frac:.3f}, expected {expected}"
 
 
-@pytest.mark.parametrize("shape", ("annulus", "arc", "wedge", "grid"))
+@pytest.mark.parametrize("shape", ("annulus", "arc", "wedge", "grid", "freeform"))
 def test_complementary_bands_are_disjoint(shape):
     s = sampler(shape, "complementary")
     m = s.sample(16, 2, gen(2))
@@ -72,13 +74,13 @@ def test_complementary_bands_are_disjoint(shape):
     assert abs(f0 - f1) / max(f0, f1) < 0.25
 
 
-@pytest.mark.parametrize("shape", ("annulus", "arc", "wedge", "grid"))
+@pytest.mark.parametrize("shape", ("annulus", "arc", "wedge", "grid", "freeform"))
 def test_independent_bands_differ(shape):
     m = sampler(shape, "independent").sample(8, 2, gen(3))
     assert (m[:, 0] != m[:, 1]).any()
 
 
-@pytest.mark.parametrize("shape", ("annulus", "arc", "wedge", "grid", "disc"))
+@pytest.mark.parametrize("shape", ("annulus", "arc", "wedge", "grid", "disc", "freeform"))
 @pytest.mark.parametrize("mode", ("shared", "independent", "complementary"))
 def test_strata_cover_every_valid_pixel(shape, mode):
     s = sampler(shape, mode)
@@ -204,3 +206,24 @@ def test_coverage_counts():
     assert torch.equal(per_band[0], st[:, 0].long().sum(dim=0))
     assert torch.equal(coverage(st), per_band.amin(dim=0))
     assert torch.equal(coverage(st[:, 0]), per_band[0])
+
+
+def test_freeform_masks_change_and_are_reproducible():
+    s = sampler("freeform")
+    a, b = s.sample(4, 2, gen(5)), s.sample(4, 2, gen(5))
+    assert torch.equal(a, b)
+    assert not torch.equal(a[0], a[1]), "every draw is a new mask"
+    frac = (a[:, 0] & s.valid).flatten(1).sum(1).float() / float(s.valid.sum())
+    assert ((frac >= 0.35 - 1e-6) & (frac < 0.9)).all(), f"hidden fractions {frac.tolist()}"
+    assert torch.equal(s.strata(6, 2, gen(5)), s.strata(6, 2, gen(5)))
+
+
+def test_freeform_rebuilds_from_its_kwargs_and_checks_its_ratio():
+    from specklenet_core.training.trainer import sampler_kwargs
+
+    s = sampler("freeform", ratio=0.4, ratio_spread=0.1)
+    t = MaskSampler(**sampler_kwargs(s))
+    assert t.shape == "freeform" and t.ratio_spread == 0.1
+    assert torch.equal(s.sample(2, 2, gen(9)), t.sample(2, 2, gen(9)))
+    with pytest.raises(ValueError):
+        MaskSampler(SIZE, shape="freeform", ratio=0.1, ratio_spread=0.2)

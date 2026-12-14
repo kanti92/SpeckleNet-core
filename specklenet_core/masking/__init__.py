@@ -6,7 +6,7 @@ __author__ = "Carles Cantero Mitjans"
     What is hidden from the network and how the whole field gets covered. The speckle field of a
     coronagraphic frame is a function of the radius first and of the azimuth second, so the unit that
     is hidden is an annulus of the width of the PSF (or an arc of it, a wedge, or a square patch for the
-    patch networks). MaskSampler draws the training masks and the stratified inference passes of one
+    patch networks, or free-form shapes of any size and position). MaskSampler draws the training masks and the stratified inference passes of one
     geometry, for one or two spectral bands hidden together, apart, or in complementary regions. Masks
     are boolean (B, C, H, W) tensors, True where the pixel is hidden; pixels outside the working field
     (``valid``) are never hidden.
@@ -23,6 +23,7 @@ from .shapes import (
     annulus_field,
     centre_disc_mask,
     cyclic_ring_starts,
+    freeform_pixels,
     n_rings,
     patch_grid,
     patches_to_pixels,
@@ -34,7 +35,7 @@ from .shapes import (
 __all__ = ["MaskSampler", "SHAPES", "BAND_MODES", "coverage", "pixel_to_token_mask", "token_to_pixel_mask",
            "tube_mask", "centre_disc_mask"]
 
-SHAPES = ("annulus", "arc", "wedge", "grid", "disc")
+SHAPES = ("annulus", "arc", "wedge", "grid", "disc", "freeform")
 
 
 class MaskSampler:
@@ -48,7 +49,9 @@ class MaskSampler:
         ``annulus`` (whole annuli of ``width_px`` at random radii), ``arc`` (an arc of angular fraction
         ``arc`` of every annulus, ``n_arcs`` arcs spread evenly), ``wedge`` (one sector of fraction ``arc``
         at every radius), ``grid`` (square patches of ``patch_px``, for the patch U-Net and the MAE) or
-        ``disc`` (the centre disc of a patch, for U-Net++ and ConStruct).
+        ``disc`` (the centre disc of a patch, for U-Net++ and ConStruct) or ``freeform`` (random blobs,
+        brush strokes, arcs and rotated rectangles of any size and position, a new combination at every
+        draw, sized by ``width_px``).
     band_mode : str
         ``shared`` (the same region hidden in every band), ``independent`` (one draw per band),
         ``complementary`` (two bands, disjoint regions: what is hidden in one is visible in the other),
@@ -57,7 +60,8 @@ class MaskSampler:
         Width of the annuli (the PSF width, 8 px for a 4-px FWHM at twice the sampling); for ``disc`` the
         diameter of the hidden disc.
     ratio : float
-        Fraction of the radial range hidden per band (``annulus``, ``arc``) or of the patches (``grid``).
+        Fraction of the radial range hidden per band (``annulus``, ``arc``), of the patches (``grid``) or,
+        on average, of the working field (``freeform``).
     gap_px : float
         Minimum visible gap between two hidden annuli of the same band.
     arc, n_arcs : float, int
@@ -75,6 +79,8 @@ class MaskSampler:
         Minimum length of an arc at any radius (a companion must fit in it), so arcs widen near the star.
     band_probs : dict
         Probabilities of the modes drawn by ``mixed``.
+    ratio_spread : float
+        ``freeform`` only: the hidden fraction of every draw is uniform in ``ratio +- ratio_spread``.
 
     Attributes
     ----------
@@ -83,7 +89,8 @@ class MaskSampler:
     """
 
     def __init__(self, size, shape="annulus", band_mode="shared", width_px=8, ratio=0.5, gap_px=4, arc=1.0, n_arcs=1,
-                 r_in_px=6, r_out_px=None, layout="cyclic", patch_px=16, arc_min_px=16.0, band_probs=None):
+                 r_in_px=6, r_out_px=None, layout="cyclic", patch_px=16, arc_min_px=16.0, band_probs=None,
+                 ratio_spread=0.15):
         self.size = (int(size), int(size)) if isinstance(size, int) else (int(size[0]), int(size[1]))
         if shape not in SHAPES:
             raise ValueError(f"shape must be one of {SHAPES}, got {shape!r}")
@@ -103,6 +110,10 @@ class MaskSampler:
         self.layout = str(layout)
         self.patch = int(patch_px)
         self.arc_min = float(arc_min_px)
+        self.ratio_spread = float(ratio_spread)
+        if self.shape == "freeform" and not (0.0 < self.ratio - self.ratio_spread and self.ratio + self.ratio_spread <= 1.0):
+            raise ValueError(f"freeform needs 0 < ratio - ratio_spread and ratio + ratio_spread <= 1, got "
+                             f"{self.ratio} +- {self.ratio_spread}")
         self.radius, self.theta = polar_grid(self.size)
         if self.shape == "disc":
             self.valid = centre_disc_mask(min(self.size), self.width / 2.0)
@@ -181,6 +192,26 @@ class MaskSampler:
         full[:, :, self._candidates] = items
         return patches_to_pixels(full.reshape(B, C, h, w), self.patch, self.size) & self.valid
 
+    def _freeform(self, batch, generator):
+        """(B, H, W) free-form masks, each hiding its own random fraction around ``ratio``."""
+        lo, hi = self.ratio - self.ratio_spread, self.ratio + self.ratio_spread
+        targets = lo + (hi - lo) * torch.rand(batch, generator=generator)
+        return torch.stack([freeform_pixels(self.radius, self.theta, self.valid, float(t), self.width, generator)
+                            for t in targets])
+
+    def _freeform_bands(self, masks, mode, n_bands, generator, swap=None):
+        """(B, H, W) masks of band 0 -> (B, C, H, W) in band ``mode``; ``independent`` draws the other
+        bands anew, ``complementary`` hides in the other band the rest of the field."""
+        if mode == "shared":
+            return masks[:, None].expand(-1, n_bands, -1, -1).clone()
+        if mode == "independent":
+            return torch.stack([masks] + [self._freeform(masks.shape[0], generator) for _ in range(n_bands - 1)], 1)
+        rest = self.valid[None] & ~masks
+        if swap is None:
+            swap = torch.rand(masks.shape[0], generator=generator) < 0.5
+        swap = swap.reshape(-1, 1, 1)
+        return torch.stack([torch.where(swap, rest, masks), torch.where(swap, masks, rest)], dim=1)
+
     def _band_only(self, idx, n_bands):
         """(B, C, H, W): the whole working field of band ``idx[b]`` hidden, nothing else."""
         m = torch.zeros(len(idx), n_bands, *self.size, dtype=torch.bool)
@@ -204,6 +235,8 @@ class MaskSampler:
             return self._band_only(torch.randint(0, C, (B,), generator=generator), C)
         if self.shape == "disc":
             return self.valid[None, None].expand(B, C, -1, -1).clone()
+        if self.shape == "freeform":
+            return self._freeform_bands(self._freeform(B, generator), mode, C, generator)
         if self.shape == "grid":
             items = band_item_masks(len(self._candidates), self.ratio, B, mode, C, generator=generator)
             return self._grid_pixels(items)
@@ -259,6 +292,8 @@ class MaskSampler:
             return self._band_only(torch.arange(K) % C, C)
         if self.shape == "disc":
             return self.valid[None, None].expand(K, C, -1, -1).clone()
+        if self.shape == "freeform":
+            return self._freeform_strata(K, C, mode, generator)
         if self.shape == "grid":
             return self._grid_pixels(strata_item_masks(len(self._candidates), self.ratio, K, mode, C, generator))
         if self.shape == "wedge":
@@ -307,7 +342,38 @@ class MaskSampler:
         even, odd = self._pixels(starts, arcs, slice(0, None, 2)), self._pixels(starts, arcs, slice(1, None, 2))
         return torch.stack([odd, even] if swap else [even, odd], dim=1)
 
+    def _freeform_strata(self, K, C, mode, generator, candidates=6):
+        """``K`` free-form inference passes that hide every pixel of the field at least once in every band.
+
+        Each pass keeps, among ``candidates`` draws, the one that hides the most pixels not hidden yet; the
+        pixels still never hidden after the ``K`` passes are added to the pass that hides the fewest. In the
+        complementary mode the other band hides the rest of the field, and the pixels hidden in every pass
+        are made visible in the pass that hides the most, so both bands are covered as soon as ``K >= 2``.
+        """
+        def greedy(n):
+            out, covered = [], torch.zeros(self.size, dtype=torch.bool)
+            for _ in range(n):
+                draws = self._freeform(candidates, generator)
+                best = draws[int(((draws & ~covered).flatten(1).sum(1)).argmax())]
+                out.append(best)
+                covered |= best
+            out = torch.stack(out)
+            missing = self.valid & ~covered
+            if missing.any():
+                out[int(out.flatten(1).sum(1).argmin())] |= missing
+            return out
+
+        if mode == "independent":
+            return torch.stack([greedy(K) for _ in range(C)], dim=1)
+        if mode == "complementary":
+            base = greedy(K)
+            always = base.all(dim=0)
+            if K > 1 and always.any():
+                base[int(base.flatten(1).sum(1).argmax())] &= ~always
+            return self._freeform_bands(base, mode, C, generator, swap=torch.zeros(K, dtype=torch.bool))
+        return self._freeform_bands(greedy(K), "shared", C, generator)
+
     def __repr__(self):
         return (f"MaskSampler(size={self.size}, shape={self.shape!r}, band_mode={self.band_mode!r}, width_px={self.width}, "
                 f"ratio={self.ratio}, gap_px={self.gap}, arc={self.arc}, n_arcs={self.n_arcs}, r_in_px={self.r_in}, "
-                f"r_out_px={self.r_out}, layout={self.layout!r}, patch_px={self.patch})")
+                f"r_out_px={self.r_out}, layout={self.layout!r}, patch_px={self.patch}, ratio_spread={self.ratio_spread})")

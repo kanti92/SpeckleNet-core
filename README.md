@@ -19,7 +19,7 @@ In high-contrast imaging, a ground-based telescope observes a star equipped with
 
 <p align="center"><sub><b>Figure 1</b> &nbsp;·&nbsp; <i>From telescope observations to training samples</i></sub></p>
 
-However, a model that sees the whole image can also learn to reproduce the planet. To prevent this self-subtraction, SpeckleNet trains its models by **self-supervised inpainting**. Parts of each image are hidden and predicted from the rest of the image and from the other images in the sequence, so the models learn the correlated speckle noise but not the planet. Three approaches to inpainting are compared (Fig. 2), namely convolutional encoder–decoders such as the U-Net, masked autoencoders based on vision transformers, and diffusion models.
+However, a model that sees the whole image can also learn to reproduce the planet. To prevent this self-subtraction, SpeckleNet trains its models by **self-supervised inpainting**. Parts of each image are hidden by masks from a random generator, which draws a new shape, size and position at every training step, and predicted from the rest of the image and from the other images in the sequence, so the models learn the correlated speckle noise but not the planet. Three approaches to inpainting are compared (Fig. 2), namely convolutional encoder–decoders such as the U-Net, masked autoencoders based on vision transformers, and diffusion models.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/models_dark.gif">
@@ -93,7 +93,7 @@ The dependency between stages goes one way, each stage imports only from the sta
 ```bash
 pip install -e .[dev]
 ruff check .      # linter (syntax errors, undefined names, unused imports)
-pytest -q         # 230 tests on synthetic cubes, CPU only, about one minute
+pytest -q         # 240 tests on synthetic cubes, CPU only, about one minute
 ```
 
 The same two commands run in GitHub Actions ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)) on Python 3.10 and 3.12 for every push to `main` and every pull request. The design of the package and the contract between its stages are in [`docs/architecture.md`](docs/architecture.md).

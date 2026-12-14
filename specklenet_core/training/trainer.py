@@ -166,7 +166,8 @@ def sampler_kwargs(sampler):
     return {"size": size[0] if size[0] == size[1] else size, "shape": sampler.shape, "band_mode": sampler.band_mode,
             "width_px": sampler.width, "ratio": sampler.ratio, "gap_px": sampler.gap, "arc": sampler.arc,
             "n_arcs": sampler.n_arcs, "r_in_px": sampler.r_in, "r_out_px": sampler.r_out, "layout": sampler.layout,
-            "patch_px": sampler.patch, "arc_min_px": sampler.arc_min, "band_probs": sampler.band_probs}
+            "patch_px": sampler.patch, "arc_min_px": sampler.arc_min, "band_probs": sampler.band_probs,
+            "ratio_spread": sampler.ratio_spread}
 
 
 def model_name(model):
