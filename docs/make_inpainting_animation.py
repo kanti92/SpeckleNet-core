@@ -90,6 +90,9 @@ N_UNET, N_MAE, UNET_MS, DIFF_MS = 12, 8, 650, 1100
 DIFF_T = (0.0, 0.25, 0.5, 0.75, 1.0)  # noise level of the chain, clean to pure noise (1 = pure noise)
 N_DIFF = 2 * (len(DIFF_T) - 1) + 1  # pictures of the diffusion row: add noise, one training step, remove noise
 T_TRAIN = 2  # the step of the chain used for the training step
+N_STEPS = 4  # training steps shown per model, each with a new random mask
+D_TRAIN_LV = (0.5, 0.25, 0.75, 0.6)  # noise level of each diffusion training step shown
+STEP_MS = 900
 VAL_FRAC, N_ICONS = 0.1, 18  # the share of sequences kept for validation; icons drawn in the first section
 MODES = {"shared": "same mask in both channels", "independent": "a different mask in each channel",
          "complementary": "complementary masks"}
@@ -101,6 +104,46 @@ def contrast_text(c):
     mant = c / 10.0 ** exp
     power = "10" + str(exp).translate(str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹"))
     return power if abs(mant - 1) < 1e-6 else f"{mant:g} × {power}"
+
+
+def random_mask(rng, valid, lo=0.3, hi=0.6):
+    """A free-form random mask ``(H, W)`` inside the working field ``valid``: random blobs, brush strokes, arcs and
+    rotated rectangles added until a random fraction of the field, between ``lo`` and ``hi``, is hidden."""
+    from scipy.ndimage import binary_dilation, gaussian_filter
+
+    H, W = valid.shape
+    yy, xx = np.indices((H, W))
+    cy, cx = (H - 1) / 2, (W - 1) / 2
+    r, th = np.hypot(yy - cy, xx - cx), np.arctan2(yy - cy, xx - cx)
+    rr = r[valid]
+    m, target = np.zeros((H, W), bool), rng.uniform(lo, hi)
+    while m[valid].mean() < target:
+        kind = rng.integers(4)
+        px, py = rng.uniform(rr.min(), rr.max()) * np.array([np.cos(a := rng.uniform(0, 2 * np.pi)), np.sin(a)])
+        if kind == 0:  # a blob: smoothed noise thresholded around a random point
+            rad = rng.uniform(6, 20)
+            f = gaussian_filter(rng.standard_normal((H, W)), rng.uniform(2, 5))
+            m |= (np.hypot(yy - cy - py, xx - cx - px) < rad * (1 + 2.5 * f / f.std() * 0.15))
+        elif kind == 1:  # a brush stroke: a random walk drawn with a random width
+            line = np.zeros((H, W), bool)
+            y_, x_ = cy + py, cx + px
+            for _ in range(rng.integers(20, 60)):
+                ang = rng.uniform(0, 2 * np.pi)
+                for _ in range(3):
+                    y_, x_ = np.clip(y_ + np.sin(ang), 0, H - 1), np.clip(x_ + np.cos(ang), 0, W - 1)
+                    line[int(y_), int(x_)] = True
+            m |= binary_dilation(line, iterations=int(rng.integers(1, 5)))
+        elif kind == 2:  # an arc of an annulus
+            r0, w = rng.uniform(rr.min(), rr.max()), rng.uniform(4, 12)
+            t0, span = rng.uniform(-np.pi, np.pi), rng.uniform(0.5, 4.5)
+            m |= (np.abs(r - r0) < w / 2) & (np.mod(th - t0, 2 * np.pi) < span)
+        else:  # a rotated rectangle
+            ang, a_, b_ = rng.uniform(0, np.pi), rng.uniform(4, 22), rng.uniform(3, 10)
+            u = (xx - cx - px) * np.cos(ang) + (yy - cy - py) * np.sin(ang)
+            v = -(xx - cx - px) * np.sin(ang) + (yy - cy - py) * np.cos(ang)
+            m |= (np.abs(u) < a_) & (np.abs(v) < b_)
+        m &= valid
+    return m
 
 
 def draw_mask(mode, sampler, g):
@@ -244,12 +287,12 @@ def unet_views(train_run, x_t, mask, weights):
     return pred, views
 
 
-def mae_views(mae_run, x_t):
+def mae_views(mae_run, x_t, seed=SEED + 11):
     """A masked autoencoder on one sample: its patch mask ``(C, H, W)``, its prediction, the dropped patches
     ``(h, w)``, the first principal component of the encoded visible tokens on the token grid (NaN where
     dropped) and the patch size."""
     model, sampler, *_ = pipeline.load_run(mae_run, "cpu", weights="best.pt")
-    mask = draw_mask("shared", sampler, torch.Generator().manual_seed(SEED + 11))
+    mask = draw_mask("shared", sampler, torch.Generator().manual_seed(seed))
     xb, mb = torch.as_tensor(x_t[None], dtype=torch.float32), torch.as_tensor(mask)[None]
     with torch.no_grad():
         enc, ids_keep, pad, grid, m, context = model.encode(xb, mb)
@@ -277,6 +320,8 @@ def main():
     ap.add_argument("--train-cube", default=None, help="the sequence shown in the training section (the first "
                     "training sequence by default)")
     ap.add_argument("--mae-run", default=None, help="a masked autoencoder trained on the same data (models part)")
+    ap.add_argument("--unet-run", default=None, help="the U-Net of the models part, trained with random masks "
+                    "(the last snapshot of --train-run when not given)")
     ap.add_argument("--ttt", action="store_true")
     ap.add_argument("--device", default=None)
     ap.add_argument("--out", default=str(OUT))
@@ -301,21 +346,30 @@ def main():
     t_frame, t_input, t_index, t_mask, epochs, t_preds, history, t_cube = training_views(args.train_run, train_cube, sampler, normalizer,
                                                                run_cfg)
 
-    if args.part == "models":
-        last = sorted(Path(args.train_run).glob("snap_*.pt"))[-1].name
-        u_pred, u_views = unet_views(args.train_run, t_input, t_mask, last)
-        u_fill = np.where(t_mask, u_pred, t_frame)  # the sample with its hidden pixels filled in
+    if args.part == "models":  # N_STEPS training steps per model, each with a new random mask
+        unet_run = args.unet_run or args.train_run
+        weights = "best.pt" if args.unet_run else sorted(Path(args.train_run).glob("snap_*.pt"))[-1].name
+        rng_m = np.random.default_rng(SEED + 5)
+        u_masks = [np.repeat(random_mask(rng_m, sampler.valid.numpy())[None], len(t_frame), axis=0)
+                   for _ in range(N_STEPS)]
+        u_out = [unet_views(unet_run, t_input, m, weights) for m in u_masks]
+        u_fills = [np.where(m, pred, t_frame) for m, (pred, _) in zip(u_masks, u_out)]
+        u_views_l = [views for _, views in u_out]
+        m_out = [mae_views(args.mae_run, t_input, SEED + 11 + 7 * st) for st in range(N_STEPS)]
         rng_d = np.random.default_rng(SEED + 3)
         spread = np.array([np.percentile(f, 99.7) - np.percentile(f, 1) for f in t_frame])
-        noise = rng_d.standard_normal(t_frame.shape) * 0.5 * spread[:, None, None]  # plain noise, clearly visible
+        scale = 0.5 * spread[:, None, None]  # plain noise, clearly visible
         # schematic diffusion on the hidden pixels: the chain from the clean sample to pure noise (the visible pixels
-        # stay), the noise added at the training step and an illustrative prediction of it
-        d_steps = [np.where(t_mask, np.sqrt(1 - lv ** 2) * t_frame + lv * noise, t_frame) for lv in DIFF_T]
-        d_eps = np.where(t_mask, noise, np.nan)
-        d_eps_hat = np.where(t_mask, noise + 0.35 * rng_d.standard_normal(t_frame.shape) * 0.5 * spread[:, None, None],
-                             np.nan)
-        m_mask, m_pred, m_dropped, m_latent, m_patch = mae_views(args.mae_run, t_input)
-        m_fill = np.where(m_mask, m_pred, t_frame)
+        # stay), and for every training step a new mask, noise level and noise with an illustrative prediction of it
+        d_mask = u_masks[0]
+        noise = rng_d.standard_normal(t_frame.shape) * scale
+        d_steps = [np.where(d_mask, np.sqrt(1 - lv ** 2) * t_frame + lv * noise, t_frame) for lv in DIFF_T]
+        d_train = []
+        for m, lv in zip(u_masks, D_TRAIN_LV):
+            eps = rng_d.standard_normal(t_frame.shape) * scale
+            d_train.append((np.where(m, np.sqrt(1 - lv ** 2) * t_frame + lv * eps, t_frame),
+                            np.where(m, eps + 0.35 * rng_d.standard_normal(t_frame.shape) * scale, np.nan),
+                            np.where(m, eps, np.nan), lv))
 
     # running mean of the prediction over the passes in which each pixel was hidden, and its residual
     sums, counts, states = np.zeros(norm.shape), np.zeros(norm.shape, int), []
@@ -446,7 +500,7 @@ def main():
         if not active:
             fade(fig, 7.33, 11.02)
 
-    def models_section(fig, j, jm, k):
+    def models_section(fig, j, su, jm, sm, k, s_d):
         """Section 2, three ways to fill in the hidden pixels of one training sample, each compared with the truth:
         a U-Net (stage ``j`` reached), a masked autoencoder (stage ``jm``) and diffusion (step ``k``, schematic);
         -1 = not started."""
@@ -522,12 +576,19 @@ def main():
                 fig.text(xc_ / FIG_W, (yc_ - 0.14) / FIG_H, sub_, ha="center", va="center", fontsize=8,
                          color="white" if active_ else off)
 
+        def step_tag(y, st, started):
+            if started:
+                fig.text(11.55 / FIG_W, y / FIG_H, f"training step {st + 1}, a new random mask", ha="right",
+                         fontsize=9.5, fontweight="bold", color=on)
+
         # ---- U-Net, one pass
+        um, u_views, u_fill = u_masks[su], u_views_l[su], u_fills[su]
         yc = 9.1
         row_title(10.38, "U-Net  ·  a convolutional network, one pass",
                   "encoder → latent space → decoder (the numbers are feature channels), every hidden pixel predicted "
                   "at once")
-        sample_stack(0.4, yc, t_mask)
+        step_tag(10.38, su, j >= 0)
+        sample_stack(0.4, yc, um)
         x, places = 1.85, []
         for i, (name, n_ch, side_px, maps) in enumerate(u_views):
             sd = fsize.get(side_px, 0.26)
@@ -569,13 +630,16 @@ def main():
         for i in range(len(places) - 1):
             arrow(places[i][0] + places[i][1] + 2 * step + 0.03, places[i + 1][0] - 0.03, yc, on if j >= i + 2 else off)
         arrow(places[-1][0] + places[-1][1] + 2 * step + 0.03, x_out - 0.04, yc, on if j >= N_UNET - 2 else off)
-        ending(yc, u_fill[0], t_mask[0], j >= N_UNET - 2, j >= N_UNET - 1)
+        ending(yc, u_fill[0], um[0], j >= N_UNET - 2, j >= N_UNET - 1)
 
         # ---- masked autoencoder: patches, a transformer on the visible ones, a decoder for the hidden ones
         yc = 6.6
         row_title(7.85, "Masked autoencoder  ·  a vision transformer on patches",
                   "the frame is cut into patches, the encoder sees only the visible ones and the decoder predicts "
                   "the hidden ones")
+        m_mask, m_pred, m_dropped, m_latent, m_patch = m_out[sm]
+        m_fill = np.where(m_mask, m_pred, t_frame)
+        step_tag(7.85, sm, jm >= 0)
         sample_stack(0.4, yc, m_mask)
         hh_, ww_ = m_dropped.shape
         hidden_px = np.kron(m_dropped, np.ones((m_patch, m_patch), bool))[: t_frame.shape[-2], : t_frame.shape[-1]]
@@ -644,11 +708,11 @@ def main():
             if i < shown:
                 show(ax, d_steps[i][0], t_lo, t_hi)
                 over = np.zeros(field.shape + (4,))
-                over[..., :3], over[..., 3] = to_rgb(P["card"]), 0.45 * (~t_mask[0] & disc)[sl]
+                over[..., :3], over[..., 3] = to_rgb(P["card"]), 0.45 * (~d_mask[0] & disc)[sl]
                 ax.imshow(over, origin="lower", interpolation="nearest")
             else:
                 ax.imshow(empty, origin="lower", interpolation="nearest")
-            current = (k == n_d and i == T_TRAIN) or (removing and i == n_d - (k - n_d - 1) - 1)
+            current = (removing and i == n_d - (k - n_d - 1) - 1)
             if current:
                 ax.add_patch(plt.Circle((half, half), r_out - 1, fill=False, color=EDGE, lw=2.0))
             frame_axes_plain(ax)
@@ -680,8 +744,11 @@ def main():
                  fontsize=9.5, fontweight="bold", color=on if training else off)
         fig.text(x_t0 / FIG_W, (yc + s_c / 2 + 0.42) / FIG_H, "the U-Net is given the noisy sample, the step and the "
                  "visible pixels", ha="left", va="bottom", fontsize=8, color=P["sub"] if training else off)
-        items = ((x_t0, d_steps[T_TRAIN][0], f"noisy sample, {round(100 * DIFF_T[T_TRAIN])} %"), (x_t0 + 2.05, d_eps_hat[0], "predicted noise"),
-                 (x_t0 + 3.15, d_eps[0], "true noise"))
+        noisy, eps_hat, eps, lv_t = d_train[s_d]
+        if training and not removing:
+            step_tag(5.3, s_d, True)
+        items = ((x_t0, noisy[0], f"noisy sample, {round(100 * lv_t)} %"), (x_t0 + 2.05, eps_hat[0], "predicted noise"),
+                 (x_t0 + 3.15, eps[0], "true noise"))
         for xi, image, text in items:
             ax = box(fig, xi, yc - s_t / 2, s_t, s_t)
             if training:
@@ -689,7 +756,7 @@ def main():
                 if text.startswith("noisy sample"):
                     show(ax, image, t_lo, t_hi)
                 else:
-                    lim = np.nanpercentile(np.abs(d_eps[0]), 99)
+                    lim = np.nanpercentile(np.abs(eps[0]), 99)
                     ax.imshow(np.where(disc, image, np.nan)[sl], origin="lower", cmap="RdBu_r", vmin=-lim, vmax=lim,
                               interpolation="nearest")
             else:
@@ -915,7 +982,7 @@ def main():
             training_section(fig, j, True)
         elif args.part == "models":
             card(fig, 2.26, 11.02)
-            models_section(fig, *j, k)
+            models_section(fig, *j, *k)
         else:
             fig.text(0.5, 11.32 / FIG_H, "Self-supervised masked inpainting  ·  what the network cannot reconstruct "
                      "is the signal", ha="center", va="center", fontsize=14.5, fontweight="bold", color=P["text"])
@@ -955,12 +1022,18 @@ def main():
         for j in range(len(epochs)):
             frames.append(picture("train", j=j)), durations.append(TRAIN_MS)
         durations[0], durations[-1] = TRAIN_START_MS, TRAIN_HOLD_MS
-    if args.part == "models":  # the three rows one after the other: U-Net stages, MAE stages, diffusion steps
-        plan = ([(j, -1, -1) for j in range(N_UNET)] + [(N_UNET - 1, j, -1) for j in range(N_MAE)]
-                + [(N_UNET - 1, N_MAE - 1, k) for k in range(N_DIFF)])
-        for ju, jm, kd in plan:
-            frames.append(picture("models", j=(ju, jm), k=kd)), durations.append(DIFF_MS if kd >= 0 else UNET_MS)
-        durations[N_UNET - 1] = durations[N_UNET + N_MAE - 1] = 1500
+    if args.part == "models":  # the rows one after the other, each ending with training steps on new random masks
+        n_d = len(DIFF_T) - 1
+        plan = ([((ju, 0, -1, 0), (-1, 0), UNET_MS) for ju in range(N_UNET)]
+                + [((N_UNET - 1, st, -1, 0), (-1, 0), STEP_MS) for st in range(1, N_STEPS)]
+                + [((N_UNET - 1, N_STEPS - 1, jm, 0), (-1, 0), UNET_MS) for jm in range(N_MAE)]
+                + [((N_UNET - 1, N_STEPS - 1, N_MAE - 1, st), (-1, 0), STEP_MS) for st in range(1, N_STEPS)]
+                + [((N_UNET - 1, N_STEPS - 1, N_MAE - 1, N_STEPS - 1), (kd, 0), DIFF_MS) for kd in range(n_d)]
+                + [((N_UNET - 1, N_STEPS - 1, N_MAE - 1, N_STEPS - 1), (n_d, st), STEP_MS + 300) for st in range(N_STEPS)]
+                + [((N_UNET - 1, N_STEPS - 1, N_MAE - 1, N_STEPS - 1), (kd, N_STEPS - 1), DIFF_MS)
+                   for kd in range(n_d + 1, 2 * n_d + 1)])
+        for jj, kk, ms in plan:
+            frames.append(picture("models", j=jj, k=kk)), durations.append(ms)
         durations[-1] = 6000
     if args.part == "model":
         for k in range(n):
