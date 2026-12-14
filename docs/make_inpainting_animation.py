@@ -765,6 +765,7 @@ def main():
                 over = np.zeros(field.shape + (4,))
                 over[..., :3], over[..., 3] = to_rgb(P["card"]), 0.45 * (~d_mask[0] & disc)[sl]
                 ax.imshow(over, origin="lower", interpolation="nearest")
+                ax.contour((d_mask[0] & disc)[sl].astype(float), levels=[0.5], colors=EDGE, linewidths=0.7)
             else:
                 ax.imshow(empty, origin="lower", interpolation="nearest")
             current = (removing and i == n_d - (k - n_d - 1) - 1)
@@ -811,6 +812,7 @@ def main():
             if training:
                 ax.imshow(empty, origin="lower", interpolation="nearest")
                 show(ax, image, t_lo, t_hi)
+                ax.contour(hidden_t[sl].astype(float), levels=[0.5], colors=EDGE, linewidths=0.6)
             else:
                 ax.imshow(empty, origin="lower", interpolation="nearest")
             frame_axes_plain(ax)
@@ -1085,14 +1087,16 @@ def main():
         durations[0], durations[-1] = TRAIN_START_MS, TRAIN_HOLD_MS
     if args.part == "models":  # the rows one after the other, each ending with training steps on new random masks
         n_d = len(DIFF_T) - 1
-        plan = ([((ju, 0, -1, 0), (-1, 0), UNET_MS) for ju in range(N_UNET)]
-                + [((N_UNET - 1, st, -1, 0), (-1, 0), STEP_MS) for st in range(1, N_STEPS)]
-                + [((N_UNET - 1, N_STEPS - 1, jm, 0), (-1, 0), UNET_MS) for jm in range(N_MAE)]
-                + [((N_UNET - 1, N_STEPS - 1, N_MAE - 1, st), (-1, 0), STEP_MS) for st in range(1, N_STEPS)]
-                + [((N_UNET - 1, N_STEPS - 1, N_MAE - 1, N_STEPS - 1), (kd, 0), DIFF_MS) for kd in range(n_d)]
-                + [((N_UNET - 1, N_STEPS - 1, N_MAE - 1, N_STEPS - 1), (n_d, st), STEP_MS + 300) for st in range(N_STEPS)]
-                + [((N_UNET - 1, N_STEPS - 1, N_MAE - 1, N_STEPS - 1), (kd, N_STEPS - 1), DIFF_MS)
-                   for kd in range(n_d + 1, 2 * n_d + 1)])
+        # the three rows advance together, each at its own pace; a row that has finished stays on its last state
+        u_seq = [((ju, 0), UNET_MS) for ju in range(N_UNET)] + [((N_UNET - 1, st), STEP_MS) for st in range(1, N_STEPS)]
+        m_seq = [((jm, 0), UNET_MS) for jm in range(N_MAE)] + [((N_MAE - 1, st), STEP_MS) for st in range(1, N_STEPS)]
+        d_seq = ([((kd, 0), DIFF_MS) for kd in range(n_d)] + [((n_d, st), STEP_MS + 300) for st in range(N_STEPS)]
+                 + [((kd, N_STEPS - 1), DIFF_MS) for kd in range(n_d + 1, 2 * n_d + 1)])
+        plan = []
+        for f in range(max(len(u_seq), len(m_seq), len(d_seq))):
+            (u, _), (m, _), (d, _) = (q[min(f, len(q) - 1)] for q in (u_seq, m_seq, d_seq))
+            ms = max(q[f][1] for q in (u_seq, m_seq, d_seq) if f < len(q))
+            plan.append(((*u, *m), d, ms))
         for jj, kk, ms in plan:
             frames.append(picture("models", j=jj, k=kk)), durations.append(ms)
         durations[-1] = 6000
