@@ -17,7 +17,7 @@ With this training set, SpeckleNet trains deep-learning models through self-supe
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/models_dark.gif">
-  <img alt="One masked training sample filled in three ways, by a U-Net from the encoder to the latent space and the decoder, by a masked autoencoder whose transformer encoder sees only the visible patches and whose decoder predicts the hidden ones, and, as a schematic, by diffusion, in which the hidden pixels start as noise and are cleaned in several steps" src="docs/figures/models.gif">
+  <img alt="One masked training sample filled in three ways and compared with the truth, by a U-Net from the encoder to the latent space and the decoder, by a masked autoencoder whose transformer encoder sees only the visible patches and whose decoder predicts the hidden ones, and, as a schematic, by diffusion, in which the hidden pixels start as noise and are cleaned in several steps" src="docs/figures/models.gif">
 </picture>
 
 The idea of SpeckleNet was presented at the [In the Spirit of Lyot 6 conference](https://www.youtube.com/watch?v=DTm-stt0hEs) (Caltech, USA, February 2026) and at the [On the shoulders of giants conference](https://indico.ict.inaf.it/event/3326/contributions/25209/) (Turin, Italy, March 2026). However, it is not published yet, which is why this repository contains the code of the whole pipeline but not the scientific results, the observations, the preprocessed dataset or the trained models, which will be released together with the paper.
