@@ -28,12 +28,14 @@ With this training set, SpeckleNet trains its models through **self-supervised i
 
 <p align="center"><sub><b>Figure 2</b> &nbsp;·&nbsp; <i>Three approaches to inpainting a training sample, with a new random mask at every training step</i></sub></p>
 
+At inference, a new sequence is inpainted in the same way. Masks hide parts of each image and the model reconstructs them, until every pixel has been predicted several times without being seen (Fig. 3a, b). The speckle noise can be predicted from the rest of the sequence but the planet cannot, so the planet remains in the reconstruction error (Fig. 3c). In this example, a fake planet 10⁻⁴ times as bright as the star was injected into a new sequence, and the U-Net, trained on only four sequences on a laptop, was adapted to it by test-time training before inference.
+
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/inpainting_dark.gif">
-  <img alt="A masked network inpaints one frame of a real SPHERE sequence in two channels, and the planet it cannot reconstruct remains in the reconstruction error" src="docs/figures/inpainting.gif">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/inference_dark.gif">
+  <img alt="A new sequence inpainted pass by pass in two wavelength channels, the input with its masks, the reconstruction of the speckle noise, and the reconstruction error in which a fake planet remains" src="docs/figures/inference.gif">
 </picture>
 
-*SpeckleNet on real observations from the SPHERE-IRDIS instrument, in two wavelength channels (the H2 and H3 bands). **2 · Training.** Random masks hide parts of a frame and the network learns to predict them from the visible pixels and from the median and spread of the other frames. The hidden pixels are known, so the loss needs no labels. The network output is shown from random weights to the end of the training. **3 · Inference.** On a new sequence from the ESO archive, in which one fake planet 10⁻⁴ times as bright as the star was injected at 0.43″, masks hide parts of the frame **(a)**, the same annuli in both channels, different ones or complementary ones, and the network reconstructs the hidden pixels **(b)** until every pixel has been reconstructed several times without being seen. The planet is not predictable from its surroundings, so it remains in the reconstruction error **(c)**. The U-Net shown here was trained on only four SPHERE sequences, on a laptop, and adapted to the new one by test-time training.*
+<p align="center"><sub><b>Figure 3</b> &nbsp;·&nbsp; <i>Inference on a new sequence, the planet remains in the reconstruction error</i></sub></p>
 
 ## Highlights
 

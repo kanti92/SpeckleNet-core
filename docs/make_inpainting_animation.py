@@ -61,7 +61,8 @@ OUT = DOCS / "figures" / "inpainting.gif"
 PLANETS = [(430, 120, 1e-4)]
 BANDS, WAVELENGTHS = ("H2", "H3"), (1.59, 1.67)  # micron
 FIG_W, FIG_H, DPI = 12.0, 14.9, 80  # inches
-CROP = {"dataset": (14.5, 10.95), "training": (11.08, 7.27), "models": (11.08, 2.2), "model": (11.62, 0.0)}  # the rows of the figure kept by each part, in inches
+CROP = {"dataset": (14.5, 10.95), "training": (11.08, 7.27), "models": (11.08, 2.2), "model": (11.62, 0.0),
+        "inference": (7.33, 0.66)}  # the rows of the figure kept by each part, in inches
 FOV, SEED, FRAME = 128, 0, 0
 N_PASSES, CANDIDATES, SLOW = 24, 6, 3  # passes, draws per pass, passes shown in two steps (mask, then prediction)
 EDGE, RING, STAR = "#7fe3ff", "#7fe3ff", "#ffd84a"
@@ -987,6 +988,9 @@ def main():
         elif args.part == "models":
             card(fig, 2.26, 11.02)
             models_section(fig, *j, *k)
+        elif args.part == "inference":
+            card(fig, 0.72, 7.27)
+            inference_section(fig, k, show_fill, end, True)
         else:
             fig.text(0.5, 11.32 / FIG_H, "Self-supervised masked inpainting  ·  what the network cannot reconstruct "
                      "is the signal", ha="center", va="center", fontsize=14.5, fontweight="bold", color=P["text"])
@@ -1039,7 +1043,7 @@ def main():
         for jj, kk, ms in plan:
             frames.append(picture("models", j=jj, k=kk)), durations.append(ms)
         durations[-1] = 6000
-    if args.part == "model":
+    if args.part in ("model", "inference"):
         for k in range(n):
             if k < SLOW:
                 frames.append(picture("infer", k=k)), durations.append(SLOW_MS)
