@@ -833,7 +833,7 @@ def main():
         if args.part == "inference":  # the inference part alone shows one channel
             ys = ys[:1]
         titles = (("(a) Input frame, masked", "star + speckle noise + hidden planet"),
-                  ("(b) Reconstruction", "only speckle noise"), ("(c) Reconstruction error", "planet revealed"))
+                  ("(b) SpeckleNet reconstruction", "only speckle noise"), ("(c) Reconstruction error", "planet revealed"))
         for c, y in enumerate(ys):
             axes = [box(fig, x0 + i * (side + gapx), y, side, side) for i in range(3)]
             for i, sym in enumerate(("−", "=")):
