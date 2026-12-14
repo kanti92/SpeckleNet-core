@@ -19,7 +19,7 @@ In high-contrast imaging, a ground-based telescope uses a coronagraph to block m
 
 <p align="center"><sub><b>Figure 1</b> &nbsp;·&nbsp; <i>From telescope observations to training samples</i></sub></p>
 
-With this training set, SpeckleNet trains its models through **self-supervised inpainting**. Parts of each image are hidden, and the model learns to predict them from the rest of the image and from the other images of the sequence, so it never sees the pixels it predicts and cannot reproduce the planet. SpeckleNet compares three approaches to inpainting, convolutional encoder–decoders such as the U-Net, masked autoencoders built on vision transformers, and diffusion models (Fig. 2).
+The models are trained on this set by **self-supervised inpainting**. Random parts of each image are hidden, and the model learns to predict them from the rest of the same image and from the other images of the sequence. Since the model never sees the pixels it predicts, it can reproduce the speckle noise, which is correlated across the images, but not a planet, which is not. SpeckleNet compares three approaches to inpainting (Fig. 2), convolutional encoder–decoders such as the U-Net, masked autoencoders built on vision transformers, and diffusion models.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/models_dark.gif">
