@@ -32,7 +32,7 @@ At inference, a new sequence is inpainted in the same way. Masks hide parts of e
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/inference_dark.gif">
-  <img alt="A new sequence inpainted pass by pass in two wavelength channels, the input with its masks, the reconstruction of the speckle noise, and the reconstruction error in which a fake planet remains" src="docs/figures/inference.gif">
+  <img alt="A new sequence inpainted pass by pass, the input with its masks, the reconstruction of the speckle noise, and the reconstruction error in which a fake planet remains" src="docs/figures/inference.gif">
 </picture>
 
 <p align="center"><sub><b>Figure 3</b> &nbsp;·&nbsp; <i>Inference on a new sequence, the planet remains in the reconstruction error</i></sub></p>

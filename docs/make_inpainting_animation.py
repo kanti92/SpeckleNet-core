@@ -62,7 +62,7 @@ PLANETS = [(430, 120, 1e-4)]
 BANDS, WAVELENGTHS = ("H2", "H3"), (1.59, 1.67)  # micron
 FIG_W, FIG_H, DPI = 12.0, 14.9, 80  # inches
 CROP = {"dataset": (14.5, 10.95), "training": (11.08, 7.27), "models": (11.08, 2.2), "model": (11.62, 0.0),
-        "inference": (7.33, 0.66)}  # the rows of the figure kept by each part, in inches
+        "inference": (7.33, 3.38)}  # the rows of the figure kept by each part, in inches
 FOV, SEED, FRAME = 128, 0, 0
 N_PASSES, CANDIDATES, SLOW = 24, 6, 3  # passes, draws per pass, passes shown in two steps (mask, then prediction)
 EDGE, RING, STAR = "#7fe3ff", "#7fe3ff", "#ffd84a"
@@ -773,12 +773,14 @@ def main():
                  "the loss compares them", ha="center", va="top", fontsize=8, color=P["sub"] if training else off)
 
     def inference_section(fig, k, show_fill, end, active):
-        """Section 2: the new sequence, inpainted pass by pass in both channels."""
+        """Section 3: the new sequence, inpainted pass by pass in both channels (one in the inference part)."""
         header(fig, 7.05, "3", "Inference", "on a new sequence, what the network cannot reconstruct is the signal",
                active)
         mean, res, filled = (states[k] if show_fill else (states[k - 1] if k > 0 else (None, None, None))) \
             if active else (None, None, None)
         side, gapx, x0, ys = 2.55, 0.95, 1.05, (3.62, 0.84)
+        if args.part == "inference":  # the inference part alone shows one channel
+            ys = ys[:1]
         titles = (("(a) Input frame, masked", "star + speckle noise + hidden planet"),
                   ("(b) Reconstruction", "only speckle noise"), ("(c) Reconstruction error", "planet revealed"))
         for c, y in enumerate(ys):
@@ -989,7 +991,7 @@ def main():
             card(fig, 2.26, 11.02)
             models_section(fig, *j, *k)
         elif args.part == "inference":
-            card(fig, 0.72, 7.27)
+            card(fig, 3.44, 7.27)
             inference_section(fig, k, show_fill, end, True)
         else:
             fig.text(0.5, 11.32 / FIG_H, "Self-supervised masked inpainting  ·  what the network cannot reconstruct "
