@@ -64,6 +64,7 @@ FIG_W, FIG_H, DPI = 12.0, 14.9, 80  # inches
 CROP = {"dataset": (14.5, 10.95), "training": (11.08, 7.27), "models": (11.08, 2.2), "model": (11.62, 0.0),
         "inference": (7.33, 3.38)}  # the rows of the figure kept by each part, in inches
 FOV, SEED, FRAME = 128, 0, 0
+RANDOM_MASKS = False  # set by --random-masks
 N_PASSES, CANDIDATES, SLOW = 24, 6, 3  # passes, draws per pass, passes shown in two steps (mask, then prediction)
 EDGE, RING, STAR = "#7fe3ff", "#7fe3ff", "#ffd84a"
 THEMES = {  # light for the light theme of GitHub, dark for its dark theme (background #0d1117)
@@ -147,6 +148,19 @@ def random_mask(rng, valid, lo=0.3, hi=0.6):
     return m
 
 
+def use_random_masks():
+    """Every MaskSampler draws free-form random masks (``random_mask``), the same in both bands, as the U-Net
+    trained with them saw; used for the test-time training and the passes of the inference part."""
+
+    def sample(self, batch, n_bands, generator=None):
+        seed = int(torch.randint(0, 2**31 - 1, (1,), generator=generator))
+        rng, valid = np.random.default_rng(seed), self.valid.numpy()
+        m = np.stack([random_mask(rng, valid) for _ in range(int(batch))])
+        return torch.as_tensor(m)[:, None].expand(-1, int(n_bands), -1, -1).clone()
+
+    MaskSampler.sample = sample
+
+
 def draw_mask(mode, sampler, g):
     """One mask ``(channels, H, W)`` with the geometry of the run's sampler and the band relation ``mode``."""
     kw = sampler_kwargs(sampler)
@@ -189,7 +203,7 @@ def inpaint(model, adi, normalizer, sampler, run_cfg):
         m = max(draws, key=lambda c: (c & ~covered).sum())
         if len(masks) >= N_PASSES and not (m & ~covered).any():
             continue
-        masks.append(m), names.append(f"annuli, {MODES[mode]}")
+        masks.append(m), names.append("random mask" if RANDOM_MASKS else f"annuli, {MODES[mode]}")
         covered |= m
         if len(masks) > 400:
             raise RuntimeError("the coverage could not be completed")
@@ -329,8 +343,14 @@ def main():
     ap.add_argument("--theme", choices=sorted(THEMES), default="light")
     ap.add_argument("--part", choices=sorted(CROP), default="model",
                     help="dataset, training or models: that section alone; model: training and inference")
+    ap.add_argument("--random-masks", action="store_true",
+                    help="free-form random masks for the test-time training and the inference passes")
     ap.add_argument("--cache", default=None, help="where the adapted network and the sequence are kept")
     args = ap.parse_args()
+    if args.random_masks:
+        global RANDOM_MASKS
+        RANDOM_MASKS = True
+        use_random_masks()
     P.update(THEMES[args.theme])
 
     data = dataset_views(args.train_data, pipeline.load_run(args.run, "cpu")[2])
