@@ -37,7 +37,7 @@ At inference, a new sequence is inpainted in the same way. Masks hide parts of e
 
 <p align="center"><sub><b>Figure 3</b> &nbsp;·&nbsp; <i>Inference on a new sequence, the planet remains in the reconstruction error</i></sub></p>
 
-## Machine learning at a glance
+## Deep learning overview
 
 - **Problem.** Self-supervised masked modelling of structured noise in multi-channel image sequences. The model must predict the hidden speckle field from its spatial, temporal and spectral context without ever learning to reproduce the planet, an anomaly up to a million times fainter than the background, which is then detected in the reconstruction error. No labels are needed, and the target must never leak into the input.
 - **Data.** A dataset builder from raw image sequences to HDF5, with a signed-log normalisation for six decades of dynamic range, context channels computed from the rest of each sequence, a split by sequence so that no sequence is shared between training, validation and test, and a random mask generator (free-form shapes, annuli, arcs, patches) with stratified masks at inference that cover every pixel.
