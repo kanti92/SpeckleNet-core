@@ -326,7 +326,9 @@ def diffusion_views(diff_run, x_t, frame, chain_mask, train_masks, seed=SEED + 3
         # the reverse process through the levels of the chain, from pure noise to the fill
         mb = torch.as_tensor(chain_mask)[None]
         abar = model.abar.numpy()
-        ts = [int(np.argmin(np.abs((1 - abar) - lv ** 2))) for lv in DIFF_T[::-1]]
+        # one network pass per arrow of the figure: from each noisy level to the next one, the last pass returning
+        # its estimate of the clean frame (DDIM, as DiffusionUNet.sample)
+        ts = [int(np.argmin(np.abs((1 - abar) - lv ** 2))) for lv in DIFF_T[::-1] if lv > 0]
         xt = torch.as_tensor(rng.standard_normal(frame.shape)[None], dtype=torch.float32)
         reverse = []
         for i, t in enumerate(ts):
@@ -334,7 +336,7 @@ def diffusion_views(diff_run, x_t, frame, chain_mask, train_masks, seed=SEED + 3
             ab = float(abar[t])
             x0 = model.denoise(xb, mb, xt, torch.tensor([1.0 - ab]))
             if i == len(ts) - 1:
-                reverse[-1] = np.where(chain_mask, x0[0].numpy(), frame)  # the last step returns the estimate
+                reverse.append(np.where(chain_mask, x0[0].numpy(), frame))
                 break
             ab_prev = float(abar[ts[i + 1]])
             e = (xt - np.sqrt(ab) * x0) / np.sqrt(1 - ab)
