@@ -46,15 +46,6 @@ At inference, a new sequence is inpainted in the same way. Masks hide parts of e
 - **Evaluation.** Injection of fake planets and contrast curves against annular PCA, the standard method of the field.
 - **Engineering.** A modular package with a command-line interface, JSON configs, an end-to-end notebook, and a pytest suite run by GitHub Actions on every push.
 
-## Why it is an interesting machine learning problem
-
-- **Masked modelling of scientific video.** SpeckleNet belongs to the family of masked image modelling, as masked autoencoders, applied to short multi-band videos in which the signal of interest is up to a million times fainter than the background.
-- **Anomaly detection by reconstruction.** The network learns the distribution of the noise from the sequences of other stars. A planet, isolated and unrelated to its surroundings, is precisely what it cannot generate, so detection reduces to the difference between the observation and its reconstruction, and no labelled planets are needed.
-- **Hallucination is a failure, not a feature.** A generative model that fills a gap with plausible texture can paint a speckle over a planet and erase it, or leave a blob that looks like one. SpeckleNet therefore predicts a single best estimate of the hidden pixels instead of sampling them, measures the loss in units of the photon noise and averages every pixel over many masks.
-- **No leakage of the target.** The context channels are computed only from the frames in which the planet has moved away from the pixel, so the network cannot copy the planet from the rest of the sequence.
-- **Distribution shift between stars.** Every star, night and instrument setting gives a slightly different noise. A prior trained on thousands of sequences is adapted to each new sequence by test-time training on that sequence alone, with half of its frames held out to decide when to stop.
-- **Physics as supervision.** The temporal loss turns the observing strategy into an objective, since once the rotation of the sky is undone the residual of a sequence must be constant in time at every pixel.
-
 ## Quickstart
 
 Install the package and run the whole chain on synthetic data in a few minutes on a CPU, without any telescope data. The generator flags set the star's brightness, the strength of the speckles relative to it and the structured drift of the speckle field over the sequence.
