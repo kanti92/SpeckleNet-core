@@ -625,7 +625,7 @@ def main():
         yc = 4.05
         row_title(5.35, "Diffusion  ·  many small denoising steps",
                   "the hidden pixels start as random noise, and the same network removes a little of it at every step, "
-                  "seeing the visible pixels", tag=(4.35, "in development, schematic"))
+                  "seeing the visible pixels", tag=(4.35, "being built, schematic"))
         xs_d = [0.4 + i * (x_out - 0.4) / (len(DIFF_T) - 1) for i in range(len(DIFF_T))]
         for i, (xd, lv) in enumerate(zip(xs_d, DIFF_T)):
             frame(xd, yc, d_steps[i][0], t_mask[0], i <= k, dim_visible=True, outline=False)
