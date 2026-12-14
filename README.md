@@ -46,22 +46,6 @@ At inference, a new sequence is inpainted in the same way. Masks hide parts of e
 - **Evaluation.** Injection of fake planets and contrast curves against annular PCA, the standard method of the field.
 - **Engineering.** A modular package with a command-line interface, JSON configs, an end-to-end notebook, and a pytest suite run by GitHub Actions on every push.
 
-## Why it is hard
-
-Direct imaging separates the light of a planet from that of its star. Even with adaptive optics and a coronagraph, the image of the star is surrounded by **speckles**, residual starlight scattered by imperfect optics, which look exactly like a planet and can be a thousand to a million times brighter. Observations are therefore recorded as sequences in which speckles and planets behave differently. In angular differential imaging the sky rotates during the sequence while the speckles stay in place, and in spectral differential imaging the speckles move with wavelength while the planet does not. Classical post-processing builds a model of the speckles from the sequence itself, subtracts it from every frame and combines the residuals. Because that model is fitted to data that contain the planet, it absorbs part of it, an effect called **planet self-subtraction** ([Pueyo 2016](https://doi.org/10.3847/0004-637X/824/2/117)) that can remove more than 90 % of the light of a planet close to the star.
-
-A step-by-step introduction, with figures and animations, is in [A primer on high-contrast imaging](docs/background.md).
-
-## The idea
-
-SpeckleNet replaces only the first step, the model of the speckles, and keeps the rest of the procedure. Instead of fitting the model to the sequence under study, it trains a neural network on thousands of sequences of other stars, and it treats the task as **inpainting**. Part of a frame is hidden, annuli, arcs or patches, and the network reconstructs the hidden pixels from the visible ones and from the other frames of the sequence. The training data are the raw sequences themselves, so no labels are needed. A speckle field is structured and predictable from its context, so the network learns to reproduce it. A planet is an isolated blob unrelated to its surroundings, so the network cannot reproduce it and it is left behind in the residual, the frame minus the prediction. At inference, successive masks cover the whole frame, so that every pixel is predicted by a network that never saw it.
-
-Two things make this harder than ordinary image inpainting. The planet is up to a million times fainter than the texture, so the reconstruction must be unbiased down to the level of the photon noise, which is why the loss is measured in units of that noise and why the prediction at each pixel is averaged over several masks. And the texture is not fixed, it evolves slowly from frame to frame, so the neighbouring frames carry information and the networks receive them, as extra channels or through attention over the sequence.
-
-![The input channels of the network, the masked U-Net, its prediction of the hidden pixels and the loss](docs/figures/model_inputs.png)
-
-*What every network of the package receives and returns, drawn with the real channels of the synthetic example. The two image channels with the hidden pixels replaced by a learned token, one mask per channel and five context channels computed from the rest of the sequence go through the network, which predicts the hidden pixels. The loss is computed on those pixels only.*
-
 ## Why it is an interesting machine learning problem
 
 - **Masked modelling of scientific video.** SpeckleNet belongs to the family of masked image modelling, as masked autoencoders, applied to short multi-band videos in which the signal of interest is up to a million times fainter than the background.
