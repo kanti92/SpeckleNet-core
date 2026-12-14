@@ -30,14 +30,15 @@ However, learning the noise from other observations does not remove self-subtrac
 
 At inference, a new sequence is inpainted in the same way. Masks hide parts of each image and the model reconstructs them, until every pixel has been predicted several times without being seen (Fig. 3a, b). As in training, the planet cannot be predicted, so it remains in the reconstruction error (Fig. 3c). In this example, a fake planet 10⁻⁴ times as bright as the star was injected into a new sequence, and the U-Net, trained on only four sequences on a laptop, was adapted to it by test-time training before inference. 
 
-**In the full evaluation, on more than 30 independent observations held out from training, SpeckleNet models outperform the best annular PCA at every separation tested, and therefore reach deeper detection limits. The quantitative results will be released with the paper.**
-
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/inference_dark.gif">
   <img alt="A new sequence inpainted pass by pass, the input with its masks, the reconstruction of the speckle noise, and the reconstruction error in which a fake planet remains" src="docs/figures/inference.gif">
 </picture>
 
 <p align="center"><sub><b>Figure 3</b> &nbsp;·&nbsp; <i>Inference on a new sequence, the planet remains in the reconstruction error</i></sub></p>
+
+
+**In the full evaluation, on more than 30 independent observations held out from training, SpeckleNet models outperform the best annular PCA at every separation tested, and therefore reach deeper detection limits. The quantitative results will be released with the paper.**
 
 ## Deep learning overview
 
