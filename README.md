@@ -39,7 +39,7 @@ At inference, a new sequence is inpainted in the same way. Masks hide parts of e
 
 ## Highlights
 
-- **Problem.** Finding planets a million times fainter than the structured noise around their star in sequences of telescope images.
+- **Problem.** Self-supervised masked modelling of structured noise in multi-channel image sequences. The model must predict the hidden speckle field from its spatial, temporal and spectral context without ever learning to reproduce the planet, an anomaly up to a million times fainter than the background, which is then detected in the reconstruction error. No labels are needed, and the target must never leak into the input.
 - **Models.** Thirteen architectures in PyTorch behind one interface. Convolutional encoder–decoders (residual U-Nets, with temporal attention or a ConvLSTM, a 3-D U-Net, a dilated ResNet, U-Net++ and ConStruct), vision transformers (masked autoencoders, with cross-attention to reference frames, and VideoMAE), a region-aware diffusion U-Net and a variational autoencoder.
 - **Training.** Physics-informed losses in units of the photon noise, mixed precision on GPU or CPU, warm-up and cosine schedule, checkpoints and resume, and test-time training that adapts a trained model to each new sequence.
 - **Evaluation.** Injection of fake planets and contrast curves against annular PCA, the standard method of the field.
