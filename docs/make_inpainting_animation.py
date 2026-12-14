@@ -1,31 +1,33 @@
-"""Animation at the top of the README, in two sections: training, then inference on a new sequence.
+"""The three animations of the README, one per ``--part``, each written to ``docs/figures/<part>.gif`` (or
+``<part>_dark.gif`` with ``--theme dark``) unless ``--out`` is given.
 
-The first section shows how the network is trained: a frame of one of the training sequences with a mask, the
-hidden pixels predicted by snapshots of the network taken during the training (``--train-run``, written by a run
-that copies its weights to ``snap_EEE.pt`` at chosen epochs, ``snap_000.pt`` holding the random initial weights),
-the true hidden pixels, and the training and validation losses. The second section shows the inference.
+``dataset`` (Figure 1). From telescope observations to training samples: one observation as a cube, the archive of
+sequences split into training, validation and test, and the seven channels of one training sample (the two frames,
+their median and spread over the sequence, and the share of frames used). Needs ``--train-data`` and, for the archive
+icons, ``--gallery`` (a folder of sequences, cached with ``--gallery-cache``).
 
-The new sequence is a SPHERE-IRDIS observation in the H2 and H3 bands from the ESO archive (160 frames, 82 degrees of
-field rotation, taken without the waffle spots that mark the star), reduced by the SPHERE Data Center, cropped to
-128 px and cleaned with ``Cleaner``. A fake planet with a contrast of 1e-4 at 430 mas is injected in it with
-``evaluation.inject``, bright enough to stand out in the residual of a single frame. The masked U-Net is a prior
-trained with ``specklenet train`` on four other SPHERE sequences (three for training, one for validation) that are not
-distributed with this repository, on the Mac GPU in ten minutes, with annular masks drawn the same in both channels,
-independently or in complementary regions. With ``--ttt`` it is then adapted to the sequence shown
-(``training.adapt``, all parameters, up to 1200 steps, stopped by the loss on the held-out half of the frames), which
-the animation of the README uses.
+``models`` (Figure 2). The three approaches to inpainting on one training sample, side by side and at the same time,
+each with a new random mask at every training step: a U-Net trained with free-form random masks (``--unet-run``),
+its activations from the encoder to the decoder; a masked autoencoder (``--mae-run``), its patches, tokens and
+predicted patches; and the region-aware diffusion U-Net (``--diffusion-run``), its forward noising of the hidden
+pixels, its training step and its reverse process, all drawn from the trained models.
 
-The network inpaints the first frame pass by pass, in both channels, under a strip showing what the network is given (the masked
-frame and the context channels, the median and spread of the frames in which the planet has moved away). At every pass a mask drawn by ``MaskSampler``
-with the geometry of the training (annuli hiding half of the field at a random radial offset, the same annuli in both
-channels, independent ones or complementary ones) hides part of the frame, the network predicts the hidden pixels
-from the visible ones and from the context channels of the sequence, and the prediction of a pixel is the mean over
-the passes in which it was hidden. Of a few masks drawn at every pass, the one that hides the most pixels not
-predicted yet is kept, so that the whole field is covered early and the later passes refine the average. The last
-picture marks the injected planet in the residual of the frame.
+``inference`` (Figure 3). A new sequence inpainted pass by pass in one channel, the reconstruction and the
+reconstruction error, in which a fake planet remains. The sequence is a SPHERE-IRDIS observation in the H2 and H3
+bands from the ESO archive, reduced by the SPHERE Data Center, cropped to 128 px and cleaned with ``Cleaner``, with a
+fake planet of contrast 1e-4 at 430 mas injected by ``evaluation.inject``. The network (``--run``) is the U-Net
+trained with free-form random masks on four other SPHERE sequences that are not distributed with this repository,
+adapted to the new sequence with ``--ttt`` (``training.adapt``, stopped by the loss on the held-out half of the
+frames) and, with ``--random-masks``, using free-form masks for both the adaptation and the passes. Of a few masks
+drawn at every pass, the one that hides the most pixels not predicted yet is kept, and the prediction of a pixel is
+the mean over the passes in which it was hidden. ``--cache`` keeps the adapted network and the sequence.
 
-    PYTORCH_ENABLE_MPS_FALLBACK=1 python docs/make_inpainting_animation.py --cube SPHERE_FOLDER --run RUN_DIR --ttt \\
-        --device mps --cache adapted.npz --train-run SNAPSHOT_RUN_DIR --train-data DATASET_H5 [--theme dark --out docs/figures/inpainting_dark.gif]
+``training`` shows the outputs of snapshots of a training run (``--train-run``, weights copied to ``snap_EEE.pt`` at
+chosen epochs), and ``model`` the earlier figure that combined training and inference; neither is in the README.
+
+    PYTORCH_ENABLE_MPS_FALLBACK=1 python docs/make_inpainting_animation.py --part models --cube SPHERE_FOLDER \\
+        --run RUN_DIR --ttt --cache adapted.npz --train-run SNAPSHOT_RUN_DIR --train-data DATASET_H5 \\
+        --unet-run UNET_RUN --mae-run MAE_RUN --diffusion-run DIFFUSION_RUN --device mps [--theme dark]
 """
 
 import argparse
@@ -56,7 +58,7 @@ from specklenet_core.training import adapt  # noqa: E402
 from specklenet_core.training.trainer import sampler_kwargs  # noqa: E402
 
 DOCS = Path(__file__).resolve().parent
-OUT = DOCS / "figures" / "inpainting.gif"
+FIGURES = DOCS / "figures"  # default output folder
 # separation (mas), position angle (deg), contrast
 PLANETS = [(430, 120, 1e-4)]
 BANDS, WAVELENGTHS = ("H2", "H3"), (1.59, 1.67)  # micron
@@ -382,14 +384,16 @@ def main():
                     "(the last snapshot of --train-run when not given)")
     ap.add_argument("--ttt", action="store_true")
     ap.add_argument("--device", default=None)
-    ap.add_argument("--out", default=str(OUT))
+    ap.add_argument("--out", default=None, help="docs/figures/<part>[_dark].gif when not given")
     ap.add_argument("--theme", choices=sorted(THEMES), default="light")
-    ap.add_argument("--part", choices=sorted(CROP), default="model",
-                    help="dataset, training or models: that section alone; model: training and inference")
+    ap.add_argument("--part", choices=sorted(CROP), default="inference",
+                    help="dataset, models or inference: the figures of the README; training and model: older figures")
     ap.add_argument("--random-masks", action="store_true",
                     help="free-form random masks for the test-time training and the inference passes")
     ap.add_argument("--cache", default=None, help="where the adapted network and the sequence are kept")
     args = ap.parse_args()
+    if args.out is None:
+        args.out = str(FIGURES / f"{args.part}{'_dark' if args.theme == 'dark' else ''}.gif")
     if args.random_masks:
         global RANDOM_MASKS
         RANDOM_MASKS = True
