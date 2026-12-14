@@ -13,7 +13,7 @@ SpeckleNet is a deep-learning pipeline to directly image exoplanets in high-cont
   <img alt="A telescope observation is a sequence of frames in which the star sits at the centre, surrounded by speckle noise that can hide a planet; the archive holds several thousand such observations from one telescope, split into training, validation and test, and each of the more than 500 000 training samples is one frame with the median and spread of the other frames of its observation" src="docs/figures/dataset.gif">
 </picture>
 
-**Figure 1.** From telescope observations to training samples.
+<p align="center"><sub><b>Figure 1</b> &nbsp;·&nbsp; <i>From telescope observations to training samples</i></sub></p>
 
 With this training set (Fig. 1c), SpeckleNet trains its models through **self-supervised inpainting**. Parts of each image are hidden, and the model learns to predict them from the rest of the image and from the other images of the sequence, so it never sees the pixels it predicts and cannot reproduce the planet. SpeckleNet compares three approaches to inpainting, convolutional encoder–decoders such as the U-Net, masked autoencoders built on vision transformers, and diffusion models (Fig. 2).
 
@@ -22,7 +22,7 @@ With this training set (Fig. 1c), SpeckleNet trains its models through **self-su
   <img alt="One masked training sample filled in three ways and compared with the truth, by a U-Net from the encoder to the latent space and the decoder, by a masked autoencoder whose transformer encoder sees only the visible patches and whose decoder predicts the hidden ones, and, as a schematic, by diffusion, in which noise is added to the hidden pixels step by step, a U-Net learns to predict that noise, and at inference it removes the noise step by step" src="docs/figures/models.gif">
 </picture>
 
-**Figure 2.** Three approaches to inpainting a training sample, with a new random mask at every training step.
+<p align="center"><sub><b>Figure 2</b> &nbsp;·&nbsp; <i>Three approaches to inpainting a training sample, with a new random mask at every training step</i></sub></p>
 
 The idea of SpeckleNet was presented at the [In the Spirit of Lyot 6 conference](https://www.youtube.com/watch?v=DTm-stt0hEs) (Caltech, USA, February 2026) and at the [On the shoulders of giants conference](https://indico.ict.inaf.it/event/3326/contributions/25209/) (Turin, Italy, March 2026). However, it is not published yet, which is why this repository contains the code of the whole pipeline but not the scientific results, the observations, the preprocessed dataset or the trained models, which will be released together with the paper.
 
