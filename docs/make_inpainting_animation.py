@@ -61,7 +61,7 @@ OUT = DOCS / "figures" / "inpainting.gif"
 PLANETS = [(430, 120, 1e-4)]
 BANDS, WAVELENGTHS = ("H2", "H3"), (1.59, 1.67)  # micron
 FIG_W, FIG_H, DPI = 12.0, 14.9, 80  # inches
-CROP = {"dataset": (14.5, 10.95), "training": (11.08, 7.27), "models": (11.08, 2.56), "model": (11.62, 0.0)}  # the rows of the figure kept by each part, in inches
+CROP = {"dataset": (14.5, 10.95), "training": (11.08, 7.27), "models": (11.08, 2.2), "model": (11.62, 0.0)}  # the rows of the figure kept by each part, in inches
 FOV, SEED, FRAME = 128, 0, 0
 N_PASSES, CANDIDATES, SLOW = 24, 6, 3  # passes, draws per pass, passes shown in two steps (mask, then prediction)
 EDGE, RING, STAR = "#7fe3ff", "#7fe3ff", "#ffd84a"
@@ -87,7 +87,9 @@ ARCHIVE_SIZE, N_SAMPLES = "we use several thousand observations from one telesco
 OBS_PX, INPUT_PX = 301, 192
 # the models part: the stages of the U-Net shown one by one, then the steps of the diffusion strip
 N_UNET, N_MAE, UNET_MS, DIFF_MS = 12, 8, 650, 1100
-DIFF_T = (1.0, 0.75, 0.5, 0.25, 0.0)  # noise level of each step shown (1 = pure noise, 0 = clean)
+DIFF_T = (0.0, 0.25, 0.5, 0.75, 1.0)  # noise level of the chain, clean to pure noise (1 = pure noise)
+N_DIFF = 2 * (len(DIFF_T) - 1) + 1  # pictures of the diffusion row: add noise, one training step, remove noise
+T_TRAIN = 2  # the step of the chain used for the training step
 VAL_FRAC, N_ICONS = 0.1, 18  # the share of sequences kept for validation; icons drawn in the first section
 MODES = {"shared": "same mask in both channels", "independent": "a different mask in each channel",
          "complementary": "complementary masks"}
@@ -306,8 +308,12 @@ def main():
         rng_d = np.random.default_rng(SEED + 3)
         spread = np.array([np.percentile(f, 99.7) - np.percentile(f, 1) for f in t_frame])
         noise = rng_d.standard_normal(t_frame.shape) * 0.5 * spread[:, None, None]  # plain noise, clearly visible
-        # schematic diffusion: the hidden pixels move from noise to the filled-in values, the visible ones stay
-        d_steps = [np.where(t_mask, np.sqrt(1 - lv ** 2) * u_fill + lv * noise, t_frame) for lv in DIFF_T]
+        # schematic diffusion on the hidden pixels: the chain from the clean sample to pure noise (the visible pixels
+        # stay), the noise added at the training step and an illustrative prediction of it
+        d_steps = [np.where(t_mask, np.sqrt(1 - lv ** 2) * t_frame + lv * noise, t_frame) for lv in DIFF_T]
+        d_eps = np.where(t_mask, noise, np.nan)
+        d_eps_hat = np.where(t_mask, noise + 0.35 * rng_d.standard_normal(t_frame.shape) * 0.5 * spread[:, None, None],
+                             np.nan)
         m_mask, m_pred, m_dropped, m_latent, m_patch = mae_views(args.mae_run, t_input)
         m_fill = np.where(m_mask, m_pred, t_frame)
 
@@ -621,30 +627,82 @@ def main():
             arrow(e_ + 0.04, s_ - 0.04, yc, on if jm >= i + 1 else off)
         ending(yc, m_fill[0], hidden_px, jm >= N_MAE - 2, jm >= N_MAE - 1)
 
-        # ---- diffusion: the hidden pixels go from noise to the filled-in values, one small step at a time
-        yc = 4.05
-        row_title(5.35, "Diffusion  ·  many small denoising steps",
-                  "the hidden pixels start as random noise, and the same network removes a little of it at every step, "
-                  "seeing the visible pixels", tag=(4.35, "being built, schematic"))
-        xs_d = [0.4 + i * (x_out - 0.4) / (len(DIFF_T) - 1) for i in range(len(DIFF_T))]
-        for i, (xd, lv) in enumerate(zip(xs_d, DIFF_T)):
-            frame(xd, yc, d_steps[i][0], t_mask[0], i <= k, dim_visible=True, outline=False)
-            text = ("start, pure noise" if i == 0 else "end, no noise" if i == len(DIFF_T) - 1
-                    else f"{round(100 * lv)} % noise")
-            label(xd + s_in / 2, yc - s_in / 2 - 0.12, text, colour=None if i <= k else off)
-            if i:
-                xa, xb_ = xs_d[i - 1] + s_in, xd
-                lit = i <= k
-                arrow(xa + 0.04, xb_ - 0.04, yc, on if lit else off)
-                net_box((xa + xb_) / 2, yc, 0.72, 0.34, "denoise", None, lit, size=9)
-        x0_, x1_ = xs_d[0] + s_in + 0.1, xs_d[-1] - 0.1
-        yb = yc - s_in / 2 - 0.42
-        fig.add_artist(plt.Line2D([x0_ / FIG_W, x1_ / FIG_W], [yb / FIG_H, yb / FIG_H], transform=fig.transFigure,
-                                  color=P["sub"], lw=0.8))
-        label((x0_ + x1_) / 2, yb - 0.06, "the same denoising network every time (a U-Net or a transformer), here 4 of "
-              "the many steps", bold=False)
-        fig.text((x_truth + s_in / 2) / FIG_W, yc / FIG_H, "no trained\ndiffusion model\nyet, so no\ncomparison",
-                 ha="center", va="center", fontsize=8.5, color=P["sub"], linespacing=1.3)
+        # ---- diffusion: noise is added to the hidden pixels step by step (fixed), a U-Net learns to predict it,
+        # and at inference it removes the noise step by step; k runs over adding (0..n-1), training (n) and
+        # removing (n+1..2n), n = len(DIFF_T) - 1
+        n_d = len(DIFF_T) - 1
+        yc = 3.7
+        row_title(5.3, "Diffusion  ·  a U-Net that learns to remove noise",
+                  "noise is added to the hidden pixels step by step, the U-Net learns to predict it, and at inference "
+                  "it removes the noise step by step", tag=(5.25, "being built, schematic"))
+        s_c, pitch_c, x_c = 0.95, 1.5, 0.4
+        adding, training, removing = k >= 0, k >= n_d, k > n_d
+        shown = (min(k, n_d) + 1) if k >= 0 else 0  # frames of the chain revealed while adding noise
+        xs_c = [x_c + i * pitch_c for i in range(len(DIFF_T))]
+        for i, lv in enumerate(DIFF_T):
+            ax = box(fig, xs_c[i], yc - s_c / 2, s_c, s_c)
+            if i < shown:
+                show(ax, d_steps[i][0], t_lo, t_hi)
+                over = np.zeros(field.shape + (4,))
+                over[..., :3], over[..., 3] = to_rgb(P["card"]), 0.45 * (~t_mask[0] & disc)[sl]
+                ax.imshow(over, origin="lower", interpolation="nearest")
+            else:
+                ax.imshow(empty, origin="lower", interpolation="nearest")
+            current = (k == n_d and i == T_TRAIN) or (removing and i == n_d - (k - n_d - 1) - 1)
+            if current:
+                ax.add_patch(plt.Circle((half, half), r_out - 1, fill=False, color=EDGE, lw=2.0))
+            frame_axes_plain(ax)
+            name = "clean" if i == 0 else "pure noise" if i == n_d else f"{round(100 * lv)} % noise"
+            label(xs_c[i] + s_c / 2, yc - s_c / 2 - 0.42, name, bold=False, colour=P["sub"] if i < shown else off)
+        for i in range(n_d):
+            xa, xb_ = xs_c[i] + s_c * 0.75, xs_c[i + 1] + s_c * 0.25
+            lit_f = adding and k >= i
+            fig.add_artist(FancyArrowPatch((xa / FIG_W, (yc + s_c / 2 + 0.02) / FIG_H), (xb_ / FIG_W,
+                                           (yc + s_c / 2 + 0.02) / FIG_H), transform=fig.transFigure,
+                                           arrowstyle="-|>", mutation_scale=9, color=P["orange"] if lit_f else off,
+                                           lw=1.1, connectionstyle="arc3,rad=-0.45"))
+            fig.text((xa + xb_) / 2 / FIG_W, (yc + s_c / 2 + 0.3) / FIG_H, "+ noise", ha="center", va="bottom",
+                     fontsize=8.5, color=P["orange"] if lit_f else off)
+            lit_r = removing and (n_d - (k - n_d)) <= i
+            fig.add_artist(FancyArrowPatch((xb_ / FIG_W, (yc - s_c / 2 - 0.02) / FIG_H), (xa / FIG_W,
+                                           (yc - s_c / 2 - 0.02) / FIG_H), transform=fig.transFigure,
+                                           arrowstyle="-|>", mutation_scale=9, color=on if lit_r else off, lw=1.1,
+                                           connectionstyle="arc3,rad=-0.45"))
+            fig.text((xa + xb_) / 2 / FIG_W, (yc - s_c / 2 - 0.3) / FIG_H, "U-Net", ha="center", va="top",
+                     fontsize=8.5, fontweight="bold", color=on if lit_r else off)
+        fig.text(x_c / FIG_W, (yc + s_c / 2 + 0.62) / FIG_H, "1  add noise, a fixed recipe", ha="left",
+                 va="bottom", fontsize=9.5, fontweight="bold", color=P["orange"] if adding else off)
+        fig.text(x_c / FIG_W, (yc - s_c / 2 - 0.68) / FIG_H, "3  at inference, start from pure noise and remove it "
+                 "step by step", ha="left", va="top", fontsize=9.5, fontweight="bold", color=on if removing else off)
+        # the training step: the noisy sample at one step goes through the U-Net, which predicts the noise added
+        x_t0, s_t = 7.85, 0.8
+        fig.text(x_t0 / FIG_W, (yc + s_c / 2 + 0.62) / FIG_H, "2  training step", ha="left", va="bottom",
+                 fontsize=9.5, fontweight="bold", color=on if training else off)
+        fig.text(x_t0 / FIG_W, (yc + s_c / 2 + 0.42) / FIG_H, "the U-Net is given the noisy sample, the step and the "
+                 "visible pixels", ha="left", va="bottom", fontsize=8, color=P["sub"] if training else off)
+        items = ((x_t0, d_steps[T_TRAIN][0], f"noisy sample, {round(100 * DIFF_T[T_TRAIN])} %"), (x_t0 + 2.05, d_eps_hat[0], "predicted noise"),
+                 (x_t0 + 3.15, d_eps[0], "true noise"))
+        for xi, image, text in items:
+            ax = box(fig, xi, yc - s_t / 2, s_t, s_t)
+            if training:
+                ax.imshow(empty, origin="lower", interpolation="nearest")
+                if text.startswith("noisy sample"):
+                    show(ax, image, t_lo, t_hi)
+                else:
+                    lim = np.nanpercentile(np.abs(d_eps[0]), 99)
+                    ax.imshow(np.where(disc, image, np.nan)[sl], origin="lower", cmap="RdBu_r", vmin=-lim, vmax=lim,
+                              interpolation="nearest")
+            else:
+                ax.imshow(empty, origin="lower", interpolation="nearest")
+            frame_axes_plain(ax)
+            label(xi + s_t / 2, yc - s_t / 2 - 0.12, text, bold=False, colour=P["sub"] if training else off)
+        arrow(x_t0 + s_t + 0.05, x_t0 + s_t + 0.22, yc, on if training else off)
+        net_box(x_t0 + 1.425, yc, 0.8, 0.5, "U-Net", "given t", training, size=9.5)
+        arrow(x_t0 + 1.875, x_t0 + 2.0, yc, on if training else off)
+        fig.text((x_t0 + 2.05 + s_t + 0.15) / FIG_W, yc / FIG_H, "vs", ha="center", va="center", fontsize=13,
+                 color=P["sign"] if training else off)
+        fig.text((x_t0 + 3.0) / FIG_W, (yc - s_t / 2 - 0.36) / FIG_H,
+                 "the loss compares them", ha="center", va="top", fontsize=8, color=P["sub"] if training else off)
 
     def inference_section(fig, k, show_fill, end, active):
         """Section 2: the new sequence, inpainted pass by pass in both channels."""
@@ -856,7 +914,7 @@ def main():
             card(fig, 7.33, 11.02)
             training_section(fig, j, True)
         elif args.part == "models":
-            card(fig, 2.62, 11.02)
+            card(fig, 2.26, 11.02)
             models_section(fig, *j, k)
         else:
             fig.text(0.5, 11.32 / FIG_H, "Self-supervised masked inpainting  ·  what the network cannot reconstruct "
@@ -899,7 +957,7 @@ def main():
         durations[0], durations[-1] = TRAIN_START_MS, TRAIN_HOLD_MS
     if args.part == "models":  # the three rows one after the other: U-Net stages, MAE stages, diffusion steps
         plan = ([(j, -1, -1) for j in range(N_UNET)] + [(N_UNET - 1, j, -1) for j in range(N_MAE)]
-                + [(N_UNET - 1, N_MAE - 1, k) for k in range(len(DIFF_T))])
+                + [(N_UNET - 1, N_MAE - 1, k) for k in range(N_DIFF)])
         for ju, jm, kd in plan:
             frames.append(picture("models", j=(ju, jm), k=kd)), durations.append(DIFF_MS if kd >= 0 else UNET_MS)
         durations[N_UNET - 1] = durations[N_UNET + N_MAE - 1] = 1500
