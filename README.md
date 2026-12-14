@@ -19,7 +19,7 @@ In high-contrast imaging, a ground-based telescope observes a star equipped with
 
 <p align="center"><sub><b>Figure 1</b> &nbsp;·&nbsp; <i>From telescope observations to training samples</i></sub></p>
 
-However, a model that sees the whole image can also learn to reproduce the planet. To prevent this self-subtraction, SpeckleNet trains its models by **self-supervised inpainting**. Parts of each image are hidden by masks from a random generator, which draws a new shape, size and position at every training step, and predicted from the rest of the image and from the other images in the sequence, so the models learn the correlated speckle noise but not the planet. Three approaches to inpainting are compared (Fig. 2), namely convolutional encoder–decoders such as the U-Net, masked autoencoders based on vision transformers, and diffusion models.
+However, learning the noise from other observations does not remove self-subtraction by itself, since at inference the model still receives the images of the new sequence, planet included, and can reproduce the planet along with the noise. To prevent this, SpeckleNet trains its models by **self-supervised inpainting**. Parts of each image are hidden by masks from a random generator, which draws a new shape, size and position at every training step, and predicted from the rest of the image and from the other images in the sequence, so the models learn the correlated speckle noise but not the planet. Three approaches to inpainting are compared (Fig. 2), namely convolutional encoder–decoders such as the U-Net, masked autoencoders based on vision transformers, and diffusion models.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/models_dark.gif">
