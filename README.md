@@ -28,7 +28,7 @@ However, learning the noise from other observations does not remove self-subtrac
 
 <p align="center"><sub><b>Figure 2</b> &nbsp;·&nbsp; <i>Three approaches to inpainting a training sample, with a new random mask at every training step</i></sub></p>
 
-At inference, a new sequence is inpainted in the same way. Masks hide parts of each image and the model reconstructs them, until every pixel has been predicted several times without being seen (Fig. 3a, b). The speckle noise can be predicted from the rest of the sequence but the planet cannot, so the planet remains in the reconstruction error (Fig. 3c). In this example, a fake planet 10⁻⁴ times as bright as the star was injected into a new sequence, and the U-Net, trained on only four sequences on a laptop, was adapted to it by test-time training before inference.
+At inference, a new sequence is inpainted in the same way. Masks hide parts of each image and the model reconstructs them, until every pixel has been predicted several times without being seen (Fig. 3a, b). As in training, the planet cannot be predicted, so it remains in the reconstruction error (Fig. 3c). In this example, a fake planet 10⁻⁴ times as bright as the star was injected into a new sequence, and the U-Net, trained on only four sequences on a laptop, was adapted to it by test-time training before inference.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/inference_dark.gif">
@@ -71,7 +71,7 @@ specklenet_core/
     data/             io (FITS, npz), clean, normalize, context, split, patches, build (HDF5), loader
     masking/          mask shapes, band modes, stratified coverage, token masks
     models/           base contract, blocks, unet, temporal (attention, ConvLSTM, 3-D), mae, videomae,
-                      resnet, unetpp, construct, vae, registry
+                      diffusion, resnet, unetpp, construct, vae, registry
     losses/           masked Huber in sigma units, temporal variance, flux preservation, VAE, balancing
     training/         trainer (schedule, AMP, checkpoints, resume), augmentations, test-time training
     inference/        K-pass prediction, residual, ridge gain, derotation, S/N map, classical baselines
