@@ -851,7 +851,10 @@ def main():
         level, n_shown, split, _ = DATA_PLAN[p] if active else (3, len(gallery), True, 0)
         t_front = int(round(p / (len(DATA_PLAN) - 1) * (T - 1))) if active else 0
 
-        def part_title(x, bold, sub, sub2=None):
+        def part_title(x, bold, sub, sub2=None, letter=None):
+            if letter:  # the panel letter, hanging left of the title (Fig. 1a, 1b, 1c in the README)
+                fig.text((x - 0.05) / FIG_W, 13.72 / FIG_H, letter, ha="right", fontsize=10.5, fontweight="bold",
+                         color=P["accent_text"])
             fig.text(x / FIG_W, 13.72 / FIG_H, bold, ha="left", fontsize=10.5, fontweight="bold", color=P["text"])
             fig.text(x / FIG_W, 13.51 / FIG_H, sub, ha="left", fontsize=8.8, color=P["sub"])
             if sub2:
@@ -860,7 +863,7 @@ def main():
         # (a) one observation: a (C, T, H, W) cube, the front frame plays the sequence
         side, step, y, n_back, x0 = 1.3, 0.07, 11.45, 6, 0.4
         part_title(0.4, "What does a telescope observation look like?", "a 4D cube (channels, time, height, width)",
-                   f"= (2, {T}, {OBS_PX}, {OBS_PX})")
+                   f"= (2, {T}, {OBS_PX}, {OBS_PX})", letter="a")
         ts = [(t_front + 5 * d) % T for d in range(n_back)]
         front = stack(fig, x0, y, side, [seq2[0][t] for t in ts], *data_lohi[0], step)
         x_arrow = x0 + side + 0.06
@@ -902,7 +905,8 @@ def main():
         # (b) many observations, revealed row by row, then split by sequence
         xb = 4.45
         if n_shown:
-            part_title(xb, "How do we build the dataset?", ARCHIVE_SIZE, "split by observation to create the training set")
+            part_title(xb, "How do we build the dataset?", ARCHIVE_SIZE, "split by observation to create the training set",
+                       letter="b")
         if split:
             fig.text(xb / FIG_W, 13.1 / FIG_H, f"training {100 - round(100 * VAL_FRAC)} %", ha="left", fontsize=9,
                      fontweight="bold", color=P["accent_text"])
@@ -926,7 +930,7 @@ def main():
         if not active or p == len(DATA_PLAN) - 1:
             xc = 8.3
             part_title(xc, "What is in the training dataset?", "each training observation gives one sample per frame",
-                       f"{N_SAMPLES}, each {t_input.shape[0]} × {INPUT_PX} × {INPUT_PX} px")
+                       f"{N_SAMPLES}, each {t_input.shape[0]} × {INPUT_PX} × {INPUT_PX} px", letter="c")
             Tt, n_strip, s_strip, pitch = t_cube.shape[1], 7, 0.38, 0.46
             ts = np.linspace(0, Tt - 1, n_strip).round().astype(int)
             ts[n_strip // 2] = t_index
