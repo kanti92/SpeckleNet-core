@@ -40,8 +40,7 @@ At inference, a new sequence is inpainted in the same way. Masks hide parts of e
 ## Highlights
 
 - **Problem.** Finding planets a million times fainter than the structured noise around their star in sequences of telescope images.
-- **Approach.** Self-supervised masked inpainting. The network learns to reconstruct hidden parts of a frame from the rest of the sequence, so whatever it cannot predict, such as a planet, is left in the residual. No labels are needed.
-- **Models.** Twelve architectures in PyTorch behind one interface, residual U-Nets with temporal attention, a ConvLSTM, a 3-D U-Net, masked autoencoders and VideoMAE (vision transformers), a dilated ResNet, U-Net++ and a variational autoencoder.
+- **Models.** Twelve architectures in PyTorch behind one interface. Convolutional encoder–decoders (residual U-Nets, with temporal attention or a ConvLSTM, a 3-D U-Net, a dilated ResNet, U-Net++ and ConStruct), vision transformers (masked autoencoders, with cross-attention to reference frames, and VideoMAE) and a variational autoencoder.
 - **Training.** Physics-informed losses in units of the photon noise, mixed precision on GPU or CPU, warm-up and cosine schedule, checkpoints and resume, and test-time training that adapts a trained model to each new sequence.
 - **Evaluation.** Injection of fake planets and contrast curves against annular PCA, the standard method of the field.
 - **Engineering.** A modular package with a command-line interface, JSON configs, an end-to-end notebook, and a pytest suite run by GitHub Actions on every push.
@@ -61,27 +60,7 @@ specklenet evaluate --config configs/eval.json    --cube cubes/clean.npz    # co
 specklenet ttt      --config configs/train.json   --cube cubes/planet.npz   # adapt the prior to one cube
 ```
 
-Every command takes one JSON configuration and `section.key=value` overrides on the command line, for example `specklenet train --config configs/train.json model.name=mae train.epochs=50`. The run directory holds the weights (`best.pt`, `last.pt`), the resume point, the history and a `config.json` from which inference rebuilds the model, the mask sampler and the normaliser. `predict` and `evaluate` take `weights=ttt` to use the adapted weights of the cube.
-
-For real data, the reader in `specklenet_core/data/io.py` loads a sequence, its parallactic angles and its point-spread function from FITS files into one `ADICube`, and `cubes` or `root` plus `pattern` in the `data` section point the builder at them. The reader covers the layout of one instrument's archive; another instrument needs a reader of a few lines returning the same object.
-
-The notebook [`notebooks/01_end_to_end_synthetic.ipynb`](notebooks/01_end_to_end_synthetic.ipynb) runs these steps from Python, with the figures, and ends with the contrast curve and the test-time adaptation. It is executed and committed with its outputs, so it can be read without running it.
-
-The stages are also a library:
-
-```python
-from specklenet_core.synthetic import make_synthetic_cube
-from specklenet_core.data import Cleaner, Normalizer
-from specklenet_core.masking import MaskSampler
-from specklenet_core.models import build_model
-from specklenet_core.inference import reduce
-
-adi = Cleaner(bad_frames=True).run(make_synthetic_cube(seed=0))   # ADICube (bands, frames, H, W)
-normalizer = Normalizer(kind="signed_log").fit([adi])
-sampler = MaskSampler(adi.size, shape="annulus", width_px=8, ratio=0.5, r_in_px=6)
-model = build_model("unet", n_bands=2, n_context=5, base_channels=32, depth=4)   # untrained here
-products = reduce(model, adi, normalizer, sampler, K=20)       # pred, residual, final, snr, coverage
-```
+The notebook [`notebooks/01_end_to_end_synthetic.ipynb`](notebooks/01_end_to_end_synthetic.ipynb) runs these steps from Python, with the figures, and ends with the contrast curve and the test-time adaptation. It is executed and committed with its outputs, so it can be read without running it. The configuration options, real data and the use of the stages as a library are described in [docs/usage.md](docs/usage.md).
 
 ## The method, stage by stage
 
