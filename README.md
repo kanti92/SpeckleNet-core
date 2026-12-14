@@ -15,7 +15,7 @@ SpeckleNet is a deep-learning pipeline to directly image exoplanets in high-cont
 
 <p align="center"><sub><b>Figure 1</b> &nbsp;·&nbsp; <i>From telescope observations to training samples</i></sub></p>
 
-With this training set (Fig. 1c), SpeckleNet trains its models through **self-supervised inpainting**. Parts of each image are hidden, and the model learns to predict them from the rest of the image and from the other images of the sequence, so it never sees the pixels it predicts and cannot reproduce the planet. SpeckleNet compares three approaches to inpainting, convolutional encoder–decoders such as the U-Net, masked autoencoders built on vision transformers, and diffusion models (Fig. 2).
+With this training set, SpeckleNet trains its models through **self-supervised inpainting**. Parts of each image are hidden, and the model learns to predict them from the rest of the image and from the other images of the sequence, so it never sees the pixels it predicts and cannot reproduce the planet. SpeckleNet compares three approaches to inpainting, convolutional encoder–decoders such as the U-Net, masked autoencoders built on vision transformers, and diffusion models (Fig. 2).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/models_dark.gif">
