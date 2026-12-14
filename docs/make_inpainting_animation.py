@@ -844,7 +844,7 @@ def main():
 
     def dataset_section(fig, p, active):
         """Section 1 in three parts: one observation, the training set, and the input of the model."""
-        header(fig, 14.15, "1", "Data", "from telescope observations to training samples, with no planet labels",
+        header(fig, 14.15, "1", "Data", "",
                active, text_x=1.5)
         kind, seq2, _ = data[0]
         T = seq2.shape[1]
