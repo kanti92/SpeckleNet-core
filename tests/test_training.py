@@ -205,6 +205,17 @@ def test_temporal_loss_with_ramp(dataset, tmp_path):
     assert hist["train_loss"][0] != hist["train_recon"][0]                       # the term entered the loss
 
 
+def test_temporal_loss_shares_the_diffusion_step_per_sequence(dataset, tmp_path):
+    model, spec = build("unet_diffusion", n_bands=2, n_context=5, timesteps=50, sample_steps=2, **SMALL)
+    assert model.t_group == 1
+    tl, vl = frame_loaders(dataset)
+    cfg = config(tmp_path, epochs=1, temporal={"weight": 0.5, "seq_frames": 4, "ramp_epochs": 0})
+    trainer = Trainer(model, sampler(), tl, vl, cfg, device="cpu", model_spec=spec)
+    assert trainer.model.t_group == 4                                           # one noise step per sequence
+    hist = trainer.fit()
+    assert all(np.isfinite(hist["train_temporal"])) and all(np.isfinite(hist["train_loss"]))
+
+
 def test_flux_loss_path(dataset, tmp_path):
     model, spec = build("unet", n_bands=2, n_context=5, **SMALL)
     tl, vl = frame_loaders(dataset)

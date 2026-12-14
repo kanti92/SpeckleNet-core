@@ -152,14 +152,25 @@ def forward(self, x, mask, ref=None, valid=None) -> torch.Tensor   # prediction 
 - The output is `(B, n_bands, H, W)` (or `(B, n+1, n_bands, H, W)` for the symmetric time models that fill every
   frame, flagged by `model.fills_all_frames = True`).
 - Hyper-parameters are constructor arguments with the defaults of the research code; the registry maps a
-  name to a class: `unet`, `unet_frame_attention`, `unet_sym_attention`, `unet_convlstm`, `unet3d`, `mae`,
-  `mae_cross`, `resnet_dilated`, `unetpp`, `construct`, `videomae`. `build_model(name, **kwargs)`.
+  name to a class: `unet`, `unet_diffusion`, `unet_frame_attention`, `unet_sym_attention`, `unet_convlstm`,
+  `unet3d`, `mae`, `mae_cross`, `resnet_dilated`, `unetpp`, `construct`, `videomae`. `build_model(name, **kwargs)`.
+- `DiffusionUNet` (`unet_diffusion`) is the U-Net trained as a region-aware diffusion model (RAD, Kim, Suh & Lee,
+  arXiv 2412.09191). Noise is added only to the hidden pixels, so the visible pixels and the context stay clean at
+  every step and filling a mask is the plain reverse process. The network receives the noise level of every pixel
+  (sin / cos features and two 1x1 convolutions appended to the input) and predicts the clean frame, not the noise,
+  so its loss is the one of every other network and one sampler step is the task of the plain U-Net. In training
+  mode `forward` draws one noise step per sample (`t_group` samples share it, set it to the temporal `seq_frames`);
+  in evaluation mode it runs a DDIM sampler (`sample_steps` passes, `samples` fills averaged, `eta`), whose noise
+  comes from a generator seeded with `sample_seed`, so a prediction is reproducible. `sample(x, mask,
+  return_samples=True)` returns every fill, their scatter being the uncertainty of the prediction. The flag
+  `denoising = True` makes the training step pass the clean target to `forward`, which noises it instead of the
+  input, so an injected companion under the mask never reaches the network.
 - `VAE` is the one non-masked network, `forward(x, generator=None) -> (recon, mu, logvar)`, trained as a denoiser; it is in the registry as `vae` for convenience.
 - `VideoMAE` works on windows, `forward(x (B, T, Cin, H, W), mask) -> (B, T, C, H, W)`, flag `window_based = True`; the loss is taken on `model.predicted_mask(mask, T)` (whole tubelets).
 - The time models that fill every frame (`unet_sym_attention`, `unet_convlstm`, `unet3d`) return `(B, n+1, C, H, W)`, the frame first and then the slots in `ref` order; the loss weights slot j by `valid[:, j]`. Their context channels go to the frame's slot only, the reference slots receive zeros there, which is what closes the statistics leak of the research code.
 - No network knows about files, cubes, normalisation or losses.
 
-Modules: `base.py` (`MaskedModel`, `prepare_input`, `predict_batch`), `blocks.py` (adaptive GroupNorm, residual ConvBlock, DropPath, bottleneck attention, transformer block,
+Modules: `base.py` (`MaskedModel`, `prepare_input`, `predict_batch`), `diffusion.py` (`DiffusionUNet`), `blocks.py` (adaptive GroupNorm, residual ConvBlock, DropPath, bottleneck attention, transformer block,
 patch embedding, learned 2-D positional embedding), `unet.py`, `temporal.py` (frame attention, symmetric
 attention, ConvLSTM mixing, 3-D U-Net), `mae.py` (MAE and cross-attention MAE), `videomae.py` (tubelet embedding,
 tube masking, space-time attention), `resnet.py`, `unetpp.py`, `construct.py`, `vae.py`, `registry.py`.

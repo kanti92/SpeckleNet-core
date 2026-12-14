@@ -312,7 +312,8 @@ def predict_cube(model, x, sampler, K=20, batch_size=32, ref=None, valid=None, d
     device : torch.device or str, optional
         Where the network runs; the model is moved there and moved back afterwards.
     generator : torch.Generator, optional
-        Source of the random offsets of the strata; the same generator state gives the same prediction.
+        Source of the random offsets of the strata; the same generator state gives the same prediction
+        (a diffusion model rewinds its own sampler generator at the start, see ``DiffusionUNet``).
     min_coverage : int
         Every pixel of the working field must be hidden at least this many times; extra passes (new
         random offsets) are added until it is, or an error is raised if the sampler cannot cover the field.
@@ -342,6 +343,8 @@ def predict_cube(model, x, sampler, K=20, batch_size=32, ref=None, valid=None, d
     origin = _model_device(model)
     device = origin if device is None else torch.device(device)
     model.to(device)
+    if hasattr(model, "reset_sampler"):  # a diffusion model: the same noise for every prediction of a cube
+        model.reset_sampler()
     try:
         if getattr(model, "patch_based", False):
             return _predict_patch_model(model, x, sampler, batch_size, device, min_coverage, patch, radius)

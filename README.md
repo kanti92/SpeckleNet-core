@@ -23,7 +23,7 @@ However, learning the noise from other observations does not remove self-subtrac
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/models_dark.gif">
-  <img alt="One masked training sample filled in three ways and compared with the truth, by a U-Net from the encoder to the latent space and the decoder, by a masked autoencoder whose transformer encoder sees only the visible patches and whose decoder predicts the hidden ones, and, as a schematic, by diffusion, in which noise is added to the hidden pixels step by step, a U-Net learns to predict that noise, and at inference it removes the noise step by step" src="docs/figures/models.gif">
+  <img alt="One masked training sample filled in three ways and compared with the truth, by a U-Net from the encoder to the latent space and the decoder, by a masked autoencoder whose transformer encoder sees only the visible patches and whose decoder predicts the hidden ones, and by diffusion, in which noise is added to the hidden pixels step by step, a U-Net learns to recover the clean frame from it, and at inference it removes the noise step by step" src="docs/figures/models.gif">
 </picture>
 
 <p align="center"><sub><b>Figure 2</b> &nbsp;·&nbsp; <i>Three approaches to inpainting a training sample, with a new random mask at every training step</i></sub></p>
@@ -40,7 +40,7 @@ At inference, a new sequence is inpainted in the same way. Masks hide parts of e
 ## Highlights
 
 - **Problem.** Finding planets a million times fainter than the structured noise around their star in sequences of telescope images.
-- **Models.** Twelve architectures in PyTorch behind one interface. Convolutional encoder–decoders (residual U-Nets, with temporal attention or a ConvLSTM, a 3-D U-Net, a dilated ResNet, U-Net++ and ConStruct), vision transformers (masked autoencoders, with cross-attention to reference frames, and VideoMAE) and a variational autoencoder.
+- **Models.** Thirteen architectures in PyTorch behind one interface. Convolutional encoder–decoders (residual U-Nets, with temporal attention or a ConvLSTM, a 3-D U-Net, a dilated ResNet, U-Net++ and ConStruct), vision transformers (masked autoencoders, with cross-attention to reference frames, and VideoMAE), a region-aware diffusion U-Net and a variational autoencoder.
 - **Training.** Physics-informed losses in units of the photon noise, mixed precision on GPU or CPU, warm-up and cosine schedule, checkpoints and resume, and test-time training that adapts a trained model to each new sequence.
 - **Evaluation.** Injection of fake planets and contrast curves against annular PCA, the standard method of the field.
 - **Engineering.** A modular package with a command-line interface, JSON configs, an end-to-end notebook, and a pytest suite run by GitHub Actions on every push.
@@ -93,7 +93,7 @@ The dependency between stages goes one way, each stage imports only from the sta
 ```bash
 pip install -e .[dev]
 ruff check .      # linter (syntax errors, undefined names, unused imports)
-pytest -q         # 240 tests on synthetic cubes, CPU only, about one minute
+pytest -q         # 255 tests on synthetic cubes, CPU only, about one minute
 ```
 
 The same two commands run in GitHub Actions ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)) on Python 3.10 and 3.12 for every push to `main` and every pull request. The design of the package and the contract between its stages are in [`docs/architecture.md`](docs/architecture.md).
@@ -104,7 +104,7 @@ This repository contains the code of SpeckleNet, the whole pipeline from the raw
 
 ## Related work
 
-The temporal-variance objective follows the 4S method of Bonse et al. (2025). The patch-based U-Net baseline reproduces the architecture of ConStruct (Wolf et al. 2024). Principal component analysis in annuli, the reference reduction, is the implementation of VIP (Gomez Gonzalez et al. 2017, Christiaens et al. 2023).
+The temporal-variance objective follows the 4S method of Bonse et al. (2025). The patch-based U-Net baseline reproduces the architecture of ConStruct (Wolf et al. 2024). The diffusion model adapts the region-aware diffusion of [Kim, Suh & Lee (2024)](https://arxiv.org/abs/2412.09191), in which noise is added only to the region to fill, to speckle fields. Principal component analysis in annuli, the reference reduction, is the implementation of VIP (Gomez Gonzalez et al. 2017, Christiaens et al. 2023).
 
 ## Author
 

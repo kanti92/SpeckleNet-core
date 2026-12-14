@@ -23,6 +23,7 @@ SMALL_UNET = dict(base_channels=8, depth=2, blocks_per_level=1)
 SMALL_MAE = dict(patch=8, embed_dim=32, depth=1, heads=4, decoder_dim=32, decoder_depth=1, decoder_heads=4, grid=8)
 TINY = {
     "unet": dict(**SMALL_UNET, bottleneck_attention=True, attention_grid=4),
+    "unet_diffusion": dict(**SMALL_UNET, timesteps=100, sample_steps=3),
     "unet_frame_attention": dict(n_ref=N_REF, **SMALL_UNET),
     "unet_sym_attention": dict(n_ref=N_REF, **SMALL_UNET),
     "unet_convlstm": dict(n_ref=N_REF, **SMALL_UNET),
@@ -109,6 +110,8 @@ def test_deterministic_with_seed(name, batch):
     with torch.no_grad():
         oa = a(batch["x"], batch["mask"], ref=batch["ref"], valid=batch["valid"])
         ob = b(batch["x"], batch["mask"], ref=batch["ref"], valid=batch["valid"])
+        if hasattr(a, "reset_sampler"):  # a diffusion model advances its sampler generator at every call
+            a.reset_sampler()
         oa2 = a(batch["x"], batch["mask"], ref=batch["ref"], valid=batch["valid"])
     assert torch.equal(oa, ob) and torch.equal(oa, oa2)
 
@@ -128,7 +131,8 @@ def test_backprop_decreases_hidden_loss(name, batch):
         losses.append(float(loss))
     assert all(np.isfinite(losses))
     assert losses[-1] < losses[0], f"{name}: loss did not decrease {losses[0]:.4f} -> {losses[-1]:.4f}"
-    assert model.mask_token.grad is not None  # the token is learned
+    if not getattr(model, "denoising", False):  # the diffusion model fills with noise, not the token
+        assert model.mask_token.grad is not None  # the token is learned
 
 
 @pytest.mark.parametrize("name", TIME_MODELS)
@@ -296,7 +300,8 @@ def test_prepare_input_and_predict_batch(batch):
 
 def test_registry_and_default_kwargs():
     assert set(MODELS) >= {"unet", "unet_frame_attention", "unet_sym_attention", "unet_convlstm", "unet3d", "mae",
-                           "mae_cross", "resnet_dilated", "unetpp", "construct", "videomae", "vae"}
+                           "mae_cross", "resnet_dilated", "unetpp", "construct", "videomae", "vae",
+                           "unet_diffusion"}
     d = default_kwargs("unet")
     assert d["n_bands"] == 2 and d["base_channels"] == 32 and d["depth"] == 4
     d3 = default_kwargs("unet3d")

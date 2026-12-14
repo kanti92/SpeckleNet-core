@@ -11,6 +11,7 @@ __author__ = "Carles Cantero Mitjans"
 import inspect
 
 from .construct import ConStruct
+from .diffusion import DiffusionUNet
 from .mae import MAE, MAECross
 from .resnet import DilatedResNet
 from .temporal import ConvLSTMUNet, FrameAttentionUNet, SymAttentionUNet, UNet3D
@@ -21,6 +22,7 @@ from .videomae import VideoMAE
 
 MODELS = {
     "unet": UNet,
+    "unet_diffusion": DiffusionUNet,
     "unet_frame_attention": FrameAttentionUNet,
     "unet_sym_attention": SymAttentionUNet,
     "unet_convlstm": ConvLSTMUNet,

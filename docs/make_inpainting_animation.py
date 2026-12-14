@@ -302,6 +302,46 @@ def unet_views(train_run, x_t, mask, weights):
     return pred, views
 
 
+def diffusion_views(diff_run, x_t, frame, chain_mask, train_masks, seed=SEED + 3):
+    """The diffusion U-Net (``unet_diffusion``) on one sample, in normalised units.
+
+    Returns ``(steps, train, reverse)``. ``steps`` is the forward chain of ``chain_mask`` at the noise levels
+    ``DIFF_T`` (standard deviation of the noise, the visible pixels untouched). ``train`` holds, for every mask
+    of ``train_masks``, the noisy sample at the level of ``D_TRAIN_LV``, the model's estimate of the clean frame
+    and that level. ``reverse`` is the reverse process from pure noise, DDIM through the same levels, last
+    entry the fill."""
+    model, *_ = pipeline.load_run(diff_run, "cpu", weights="best.pt")
+    model.eval()
+    rng = np.random.default_rng(seed)
+    xb = torch.as_tensor(x_t[None], dtype=torch.float32)
+    eps = rng.standard_normal(frame.shape)
+    steps = [np.where(chain_mask, np.sqrt(1 - lv ** 2) * frame + lv * eps, frame) for lv in DIFF_T]
+    train = []
+    with torch.no_grad():
+        for m, lv in zip(train_masks, D_TRAIN_LV):
+            noisy = np.where(m, np.sqrt(1 - lv ** 2) * frame + lv * rng.standard_normal(frame.shape), frame)
+            est = model.denoise(xb, torch.as_tensor(m)[None], torch.as_tensor(noisy[None], dtype=torch.float32),
+                                torch.tensor([lv ** 2]))[0].numpy()
+            train.append((noisy, est, lv))
+        # the reverse process through the levels of the chain, from pure noise to the fill
+        mb = torch.as_tensor(chain_mask)[None]
+        abar = model.abar.numpy()
+        ts = [int(np.argmin(np.abs((1 - abar) - lv ** 2))) for lv in DIFF_T[::-1]]
+        xt = torch.as_tensor(rng.standard_normal(frame.shape)[None], dtype=torch.float32)
+        reverse = []
+        for i, t in enumerate(ts):
+            reverse.append(np.where(chain_mask, xt[0].numpy(), frame))
+            ab = float(abar[t])
+            x0 = model.denoise(xb, mb, xt, torch.tensor([1.0 - ab]))
+            if i == len(ts) - 1:
+                reverse[-1] = np.where(chain_mask, x0[0].numpy(), frame)  # the last step returns the estimate
+                break
+            ab_prev = float(abar[ts[i + 1]])
+            e = (xt - np.sqrt(ab) * x0) / np.sqrt(1 - ab)
+            xt = np.sqrt(ab_prev) * x0 + np.sqrt(1 - ab_prev) * e
+    return steps, train, reverse[::-1]
+
+
 def mae_views(mae_run, x_t, seed=SEED + 11):
     """A masked autoencoder on one sample: its patch mask ``(C, H, W)``, its prediction, the dropped patches
     ``(h, w)``, the first principal component of the encoded visible tokens on the token grid (NaN where
@@ -334,6 +374,7 @@ def main():
     ap.add_argument("--gallery-cache", default=None)
     ap.add_argument("--train-cube", default=None, help="the sequence shown in the training section (the first "
                     "training sequence by default)")
+    ap.add_argument("--diffusion-run", default=None, help="the diffusion U-Net trained on the same data (models part)")
     ap.add_argument("--mae-run", default=None, help="a masked autoencoder trained on the same data (models part)")
     ap.add_argument("--unet-run", default=None, help="the U-Net of the models part, trained with random masks "
                     "(the last snapshot of --train-run when not given)")
@@ -377,20 +418,10 @@ def main():
         u_fills = [np.where(m, pred, t_frame) for m, (pred, _) in zip(u_masks, u_out)]
         u_views_l = [views for _, views in u_out]
         m_out = [mae_views(args.mae_run, t_input, SEED + 11 + 7 * st) for st in range(N_STEPS)]
-        rng_d = np.random.default_rng(SEED + 3)
-        spread = np.array([np.percentile(f, 99.7) - np.percentile(f, 1) for f in t_frame])
-        scale = 0.5 * spread[:, None, None]  # plain noise, clearly visible
-        # schematic diffusion on the hidden pixels: the chain from the clean sample to pure noise (the visible pixels
-        # stay), and for every training step a new mask, noise level and noise with an illustrative prediction of it
+        # the diffusion U-Net on the hidden pixels: the chain from the clean sample to pure noise (the visible pixels
+        # stay), a training step per new mask (noisy sample -> estimate of the clean frame) and the reverse process
         d_mask = u_masks[0]
-        noise = rng_d.standard_normal(t_frame.shape) * scale
-        d_steps = [np.where(d_mask, np.sqrt(1 - lv ** 2) * t_frame + lv * noise, t_frame) for lv in DIFF_T]
-        d_train = []
-        for m, lv in zip(u_masks, D_TRAIN_LV):
-            eps = rng_d.standard_normal(t_frame.shape) * scale
-            d_train.append((np.where(m, np.sqrt(1 - lv ** 2) * t_frame + lv * eps, t_frame),
-                            np.where(m, eps + 0.35 * rng_d.standard_normal(t_frame.shape) * scale, np.nan),
-                            np.where(m, eps, np.nan), lv))
+        d_steps, d_train, d_reverse = diffusion_views(args.diffusion_run, t_input, t_frame, d_mask, u_masks)
 
     # running mean of the prediction over the passes in which each pixel was hidden, and its residual
     sums, counts, states = np.zeros(norm.shape), np.zeros(norm.shape, int), []
@@ -712,22 +743,23 @@ def main():
             arrow(e_ + 0.04, s_ - 0.04, yc, on if jm >= i + 1 else off)
         ending(yc, m_fill[0], hidden_px, jm >= N_MAE - 2, jm >= N_MAE - 1)
 
-        # ---- diffusion: noise is added to the hidden pixels step by step (fixed), a U-Net learns to predict it,
-        # and at inference it removes the noise step by step; k runs over adding (0..n-1), training (n) and
+        # ---- diffusion: noise is added to the hidden pixels step by step (fixed), a U-Net learns to recover the
+        # clean frame from it, and at inference it removes the noise step by step; k runs over adding (0..n-1), training (n) and
         # removing (n+1..2n), n = len(DIFF_T) - 1
         n_d = len(DIFF_T) - 1
         yc = 3.7
         row_title(5.3, "Diffusion  ·  a U-Net that learns to remove noise",
-                  "noise is added to the hidden pixels step by step, the U-Net learns to predict it, and at inference "
-                  "it removes the noise step by step", tag=(5.25, "being built, schematic"))
+                  "noise is added to the hidden pixels step by step, the U-Net learns to recover the clean frame from "
+                  "it, and at inference it removes the noise step by step")
         s_c, pitch_c, x_c = 0.95, 1.5, 0.4
         adding, training, removing = k >= 0, k >= n_d, k > n_d
         shown = (min(k, n_d) + 1) if k >= 0 else 0  # frames of the chain revealed while adding noise
         xs_c = [x_c + i * pitch_c for i in range(len(DIFF_T))]
         for i, lv in enumerate(DIFF_T):
             ax = box(fig, xs_c[i], yc - s_c / 2, s_c, s_c)
-            if i < shown:
-                show(ax, d_steps[i][0], t_lo, t_hi)
+            back = removing and i >= n_d - (k - n_d - 1) - 1  # states of the reverse process reached so far
+            if back or i < shown:
+                show(ax, (d_reverse if back else d_steps)[i][0], t_lo, t_hi)
                 over = np.zeros(field.shape + (4,))
                 over[..., :3], over[..., 3] = to_rgb(P["card"]), 0.45 * (~d_mask[0] & disc)[sl]
                 ax.imshow(over, origin="lower", interpolation="nearest")
@@ -737,7 +769,8 @@ def main():
             if current:
                 ax.add_patch(plt.Circle((half, half), r_out - 1, fill=False, color=EDGE, lw=2.0))
             frame_axes_plain(ax)
-            name = "clean" if i == 0 else "pure noise" if i == n_d else f"{round(100 * lv)} % noise"
+            name = ("filled in" if back else "clean") if i == 0 else "pure noise" if i == n_d else \
+                f"{round(100 * lv)} % noise"
             label(xs_c[i] + s_c / 2, yc - s_c / 2 - 0.42, name, bold=False, colour=P["sub"] if i < shown else off)
         for i in range(n_d):
             xa, xb_ = xs_c[i] + s_c * 0.75, xs_c[i + 1] + s_c * 0.25
@@ -759,38 +792,34 @@ def main():
                  va="bottom", fontsize=9.5, fontweight="bold", color=P["orange"] if adding else off)
         fig.text(x_c / FIG_W, (yc - s_c / 2 - 0.68) / FIG_H, "3  at inference, start from pure noise and remove it "
                  "step by step", ha="left", va="top", fontsize=9.5, fontweight="bold", color=on if removing else off)
-        # the training step: the noisy sample at one step goes through the U-Net, which predicts the noise added
+        # the training step: the noisy sample at one step goes through the U-Net, which estimates the clean frame
         x_t0, s_t = 7.85, 0.8
         fig.text(x_t0 / FIG_W, (yc + s_c / 2 + 0.62) / FIG_H, "2  training step", ha="left", va="bottom",
                  fontsize=9.5, fontweight="bold", color=on if training else off)
-        fig.text(x_t0 / FIG_W, (yc + s_c / 2 + 0.42) / FIG_H, "the U-Net is given the noisy sample, the step and the "
-                 "visible pixels", ha="left", va="bottom", fontsize=8, color=P["sub"] if training else off)
-        noisy, eps_hat, eps, lv_t = d_train[s_d]
+        fig.text(x_t0 / FIG_W, (yc + s_c / 2 + 0.42) / FIG_H, "the U-Net is given the noisy sample and its noise level", ha="left", va="bottom", fontsize=8, color=P["sub"] if training else off)
+        noisy, est, lv_t = d_train[s_d]
+        hidden_t = u_masks[s_d][0] & disc
         if training and not removing:
             step_tag(5.3, s_d, True)
-        items = ((x_t0, noisy[0], f"noisy sample, {round(100 * lv_t)} %"), (x_t0 + 2.05, eps_hat[0], "predicted noise"),
-                 (x_t0 + 3.15, eps[0], "true noise"))
+        items = ((x_t0, noisy[0], f"noisy sample, {round(100 * lv_t)} %"),
+                 (x_t0 + 2.05, np.where(hidden_t, est[0], np.nan), "estimate"),
+                 (x_t0 + 3.15, np.where(hidden_t, t_frame[0], np.nan), "truth"))
         for xi, image, text in items:
             ax = box(fig, xi, yc - s_t / 2, s_t, s_t)
             if training:
                 ax.imshow(empty, origin="lower", interpolation="nearest")
-                if text.startswith("noisy sample"):
-                    show(ax, image, t_lo, t_hi)
-                else:
-                    lim = np.nanpercentile(np.abs(eps[0]), 99)
-                    ax.imshow(np.where(disc, image, np.nan)[sl], origin="lower", cmap="RdBu_r", vmin=-lim, vmax=lim,
-                              interpolation="nearest")
+                show(ax, image, t_lo, t_hi)
             else:
                 ax.imshow(empty, origin="lower", interpolation="nearest")
             frame_axes_plain(ax)
             label(xi + s_t / 2, yc - s_t / 2 - 0.12, text, bold=False, colour=P["sub"] if training else off)
         arrow(x_t0 + s_t + 0.05, x_t0 + s_t + 0.22, yc, on if training else off)
-        net_box(x_t0 + 1.425, yc, 0.8, 0.5, "U-Net", "given t", training, size=9.5)
+        net_box(x_t0 + 1.425, yc, 0.8, 0.5, "U-Net", "noise level", training, size=9.5)
         arrow(x_t0 + 1.875, x_t0 + 2.0, yc, on if training else off)
         fig.text((x_t0 + 2.05 + s_t + 0.15) / FIG_W, yc / FIG_H, "vs", ha="center", va="center", fontsize=13,
                  color=P["sign"] if training else off)
         fig.text((x_t0 + 3.0) / FIG_W, (yc - s_t / 2 - 0.36) / FIG_H,
-                 "the loss compares them", ha="center", va="top", fontsize=8, color=P["sub"] if training else off)
+                 "the loss compares the hidden pixels", ha="center", va="top", fontsize=8, color=P["sub"] if training else off)
 
     def inference_section(fig, k, show_fill, end, active):
         """Section 3: the new sequence, inpainted pass by pass in both channels (one in the inference part)."""

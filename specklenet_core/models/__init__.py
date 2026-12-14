@@ -10,6 +10,7 @@ __author__ = "Carles Cantero Mitjans"
 
 from .base import MaskedModel
 from .construct import ConStruct
+from .diffusion import DiffusionUNet
 from .mae import MAE, MAECross
 from .registry import MODELS, build_model, default_kwargs
 from .resnet import DilatedResNet
@@ -19,6 +20,6 @@ from .unetpp import UNetPlusPlus
 from .vae import VAE
 from .videomae import VideoMAE
 
-__all__ = ["MaskedModel", "UNet", "UNetBackbone", "FrameAttentionUNet", "GroupUNet", "SymAttentionUNet", "ConvLSTMUNet",
+__all__ = ["MaskedModel", "UNet", "UNetBackbone", "DiffusionUNet", "FrameAttentionUNet", "GroupUNet", "SymAttentionUNet", "ConvLSTMUNet",
            "UNet3D", "MAE", "MAECross", "VideoMAE", "DilatedResNet", "UNetPlusPlus", "ConStruct", "VAE", "MODELS",
            "build_model", "default_kwargs"]

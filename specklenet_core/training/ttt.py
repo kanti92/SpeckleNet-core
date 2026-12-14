@@ -21,7 +21,8 @@ import torch
 
 from ..data.context import cube_context, reference_frames
 from ..losses import estimate_sigma
-from ..models import MAE, VAE, ConStruct, DilatedResNet, FrameAttentionUNet, GroupUNet, UNet, UNetPlusPlus, VideoMAE
+from ..models import (MAE, VAE, ConStruct, DiffusionUNet, DilatedResNet, FrameAttentionUNet, GroupUNet, UNet, UNetPlusPlus,
+                      VideoMAE)
 from .augment import inject_companions
 from .schedule import cosine_lr
 from .steps import pick_device, reconstruction_loss, slot_valid
@@ -54,7 +55,7 @@ def stage_modules(model):
     output node and its up-convolution versus every nested node; for ConStruct the finest level versus every
     up-convolution and decoder block; for the VAE the last transposed convolution versus the decoder.
     """
-    if isinstance(model, (UNet, FrameAttentionUNet, GroupUNet)):
+    if isinstance(model, (UNet, DiffusionUNet, FrameAttentionUNet, GroupUNet)):
         net = model.net
         return [net.up[-1], net.dec[-1], net.head], list(net.up) + list(net.dec) + [net.head]
     if isinstance(model, DilatedResNet):
@@ -266,7 +267,7 @@ def adapt(model, adi_norm, sampler, params="norm", steps=200, lr=1e-4, optimizer
         mask = sampler.sample(len(sel), C, generator).to(device)
         rb = ref[sel.to(device)] if ref is not None else None
         vb = valid[sel.to(device)] if valid is not None else None
-        loss, _ = reconstruction_loss(m, x_in, mask, target, field, sigma, loss_kind, delta, rb, vb)
+        loss, _ = reconstruction_loss(m, x_in, mask, target, field, sigma, loss_kind, delta, rb, vb, generator=generator)
         opt.zero_grad(set_to_none=True)
         loss.backward()
         gn = float(torch.nn.utils.clip_grad_norm_(selected, clip))

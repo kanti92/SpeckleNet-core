@@ -243,6 +243,10 @@ class Trainer:
         self.flux_on = float(cfg.flux["weight"]) > 0 and not self.is_vae and not self.window
         if (self.temporal_on or self.flux_on) and self.fwhm_px is None:
             raise ValueError("the temporal and flux losses need fwhm_px")
+        if self.temporal_on and hasattr(self.model, "t_group"):
+            # a diffusion model shares one noise step per sequence, or the temporal variance of the
+            # residual would follow the noise level of every frame instead of the speckle
+            self.model.t_group = int(cfg.temporal["seq_frames"])
         if self.temporal_on:
             self.train_loader = self._sequence_loader(train_loader)
         self.optimizer = torch.optim.AdamW(parameter_groups(self.model, cfg.weight_decay), lr=float(cfg.lr))
@@ -347,7 +351,7 @@ class Trainer:
                                                 fx["aperture_fwhm"])
         mask = self.sampler.sample(x.shape[0], C, generator).to(self.device)
         loss, pred = reconstruction_loss(self.model, x_in, mask, target, self.field, self.sigma, cfg.loss["kind"],
-                                         cfg.loss["delta"], ref, valid, self.autocast_ctx)
+                                         cfg.loss["delta"], ref, valid, self.autocast_ctx, generator)
         parts = {"recon": float(loss)}
         if self.temporal_on and pred is not None and angles is not None:
             tcfg = cfg.temporal

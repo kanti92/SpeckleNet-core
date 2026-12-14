@@ -70,7 +70,7 @@ def unpack(batch, n_bands):
 
 
 def reconstruction_loss(model, x, mask, target, field=None, sigma=None, kind="huber", delta=1.0, ref=None, valid=None,
-                        autocast_ctx=None):
+                        autocast_ctx=None, generator=None):
     """Loss of the hidden pixels for any masked network, and the prediction of the frame.
 
     Parameters
@@ -88,6 +88,8 @@ def reconstruction_loss(model, x, mask, target, field=None, sigma=None, kind="hu
         Reference frames ``(B, n, S, H, W)`` and slot validity ``(B, n)`` for the time models.
     autocast_ctx : context manager, optional
         Mixed-precision context of the forward pass; the loss itself is always computed in float32.
+    generator : torch.Generator, optional
+        Source of the noise of a denoising model (``model.denoising``); ignored by the other networks.
 
     Returns
     -------
@@ -103,8 +105,9 @@ def reconstruction_loss(model, x, mask, target, field=None, sigma=None, kind="hu
         px = model.predicted_mask(mask, T)                                          # (B, T, C, H, W)
         loss = masked_loss(out.flatten(0, 1).float(), target.flatten(0, 1), px.flatten(0, 1), field, sigma, kind, delta)
         return loss, None
+    extra = {"target": target, "generator": generator} if getattr(model, "denoising", False) else {}  # noise the clean target
     with ctx:
-        out = model(x, mask, ref=ref, valid=valid)
+        out = model(x, mask, ref=ref, valid=valid, **extra)
     if getattr(model, "fills_all_frames", False):
         # the frame and every slot are filled; slot j counts only where it holds data
         B, F_ = out.shape[:2]

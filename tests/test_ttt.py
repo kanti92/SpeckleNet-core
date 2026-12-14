@@ -27,6 +27,7 @@ SMALL = dict(base_channels=8, depth=2, blocks_per_level=1)
 SMALL_MAE = dict(patch=8, embed_dim=32, depth=1, heads=4, decoder_dim=32, decoder_depth=1, decoder_heads=4, grid=6)
 TINY = {
     "unet": dict(n_bands=2, n_context=5, **SMALL),
+    "unet_diffusion": dict(n_bands=2, n_context=5, timesteps=100, sample_steps=2, **SMALL),
     "unet_frame_attention": dict(n_bands=2, n_context=5, n_ref=2, **SMALL),
     "unet_sym_attention": dict(n_bands=2, n_context=5, n_ref=2, **SMALL),
     "unet_convlstm": dict(n_bands=2, n_context=5, n_ref=2, **SMALL),
