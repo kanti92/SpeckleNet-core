@@ -37,13 +37,14 @@ At inference, a new sequence is inpainted in the same way. Masks hide parts of e
 
 <p align="center"><sub><b>Figure 3</b> &nbsp;·&nbsp; <i>Inference on a new sequence, the planet remains in the reconstruction error</i></sub></p>
 
-## Highlights
+## Machine learning at a glance
 
 - **Problem.** Self-supervised masked modelling of structured noise in multi-channel image sequences. The model must predict the hidden speckle field from its spatial, temporal and spectral context without ever learning to reproduce the planet, an anomaly up to a million times fainter than the background, which is then detected in the reconstruction error. No labels are needed, and the target must never leak into the input.
-- **Models.** Thirteen architectures in PyTorch behind one interface. Convolutional encoder–decoders (residual U-Nets, with temporal attention or a ConvLSTM, a 3-D U-Net, a dilated ResNet, U-Net++ and ConStruct), vision transformers (masked autoencoders, with cross-attention to reference frames, and VideoMAE), a region-aware diffusion U-Net and a variational autoencoder.
-- **Training.** Physics-informed losses in units of the photon noise, mixed precision on GPU or CPU, warm-up and cosine schedule, checkpoints and resume, and test-time training that adapts a trained model to each new sequence.
-- **Evaluation.** Injection of fake planets and contrast curves against annular PCA, the standard method of the field.
-- **Engineering.** A modular package with a command-line interface, JSON configs, an end-to-end notebook, and a pytest suite run by GitHub Actions on every push.
+- **Data.** A dataset builder from raw image sequences to HDF5, with a signed-log normalisation for six decades of dynamic range, context channels computed from the rest of each sequence, a split by sequence so that no sequence is shared between training, validation and test, and a random mask generator (free-form shapes, annuli, arcs, patches) with stratified masks at inference that cover every pixel.
+- **Models.** Thirteen architectures in PyTorch behind one masked-model interface. Convolutional encoder–decoders (residual U-Nets, with temporal attention or a ConvLSTM, a 3-D U-Net, a dilated ResNet, U-Net++ and ConStruct), vision transformers (masked autoencoders, with cross-attention to reference frames, and VideoMAE), a region-aware diffusion U-Net and a variational autoencoder.
+- **Training.** A masked reconstruction loss in units of the photon noise with a physics-informed temporal-consistency term, AdamW with warm-up and cosine schedule, mixed precision, gradient clipping, checkpoints and resume. Test-time training adapts the trained model to each new sequence, to handle the shift between observations, with early stopping on held-out frames.
+- **Evaluation.** Synthetic anomalies (fake planets) injected into real sequences, and detection limits compared with the classical low-rank baseline, annular PCA.
+- **Engineering.** A modular package with a command-line interface, JSON configs, an end-to-end notebook, reproducible runs (every random draw comes from an explicit generator), and a pytest suite run by GitHub Actions on every push.
 
 ## Quickstart
 
