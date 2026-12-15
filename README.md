@@ -15,7 +15,7 @@ SpeckleNet is a deep-learning pipeline for the direct imaging of exoplanets. It 
 
 **PROBLEM.** For more than a decade, the modeling and subtraction of speckle noise has been done with linear methods, of which principal component analysis (PCA) is the standard today. PCA builds a low-rank model of the speckle noise by fitting the image sequence directly. The problem with this strategy is that, because the image sequences also contain the planet, PCA absorbs part of its light when modelling the noise, so subtracting the model removes part of the planet as well, degrading the detection limits.
 
-**APPROACH.** To preserve the planet's signal when subtracting the noise, SpeckleNet no longer fits the image sequence. Instead, it trains a deep-learning model to learn the distribution of the speckle noise from thousands of other observations (Fig. 1b), so that, given a new frame, it can predict what the noise should look like. The training set is made of these sequences, so the models learn the spatial, temporal and spectral correlations of the speckle noise (Fig. 1c).
+**APPROACH.** SpeckleNet aims to preserve more of the planet's signal when subtracting the noise, and therefore to reach deeper detection limits that could lead to new discoveries. To do so, it no longer fits the image sequence. Instead, it trains a deep-learning model to learn the distribution of the speckle noise from thousands of other observations (Fig. 1b), so that, given a new frame, it can predict what the noise should look like. The training set is made of these sequences, so the models learn the spatial, temporal and spectral correlations of the speckle noise (Fig. 1c).
 
 
 <picture>
