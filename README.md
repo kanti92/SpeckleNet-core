@@ -33,7 +33,7 @@ SpeckleNet is a deep-learning pipeline for the direct imaging of exoplanets. It 
 
 <p align="center"><sub><b>Figure 2</b> &nbsp;·&nbsp; <i>Three approaches to inpainting a training sample, with a new random mask at every training step</i></sub></p>
 
-**INFERENCE.** At inference, a new sequence is processed in the same way. Masks hide parts of each frame and the model predicts the hidden pixels from the visible ones, until every pixel has been predicted several times without being seen (Fig. 3a, b). The result is a prediction of the speckle noise alone, and subtracting it from the frame leaves a residual. As in training, the planet cannot be predicted from its context, so it is absent from the prediction and stands out as an anomaly in the residual (Fig. 3c). In this example, a fake planet 10⁻⁴ times as bright as the star was injected into a new sequence, and the U-Net, trained on only four sequences on a laptop, was adapted to it by test-time training before inference.
+**INFERENCE.** At inference, a new sequence is processed in the same way. Masks hide parts of each frame and the model predicts the hidden pixels from the visible ones, until every pixel has been predicted several times without being seen (Fig. 3a, b). The result is a prediction of the speckle noise alone, and subtracting it from the frame leaves a residual. As in training, the planet cannot be predicted from its context, so it is absent from the prediction and stands out as an anomaly in the residual (Fig. 3c). Fig. 3 is a small demonstration. A fake planet 10⁻⁴ times as bright as the star was injected into a new sequence, and a U-Net trained on only four sequences on a laptop, then briefly fine-tuned on the new sequence itself (test-time training), recovers it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/inference_dark.gif">
@@ -43,7 +43,7 @@ SpeckleNet is a deep-learning pipeline for the direct imaging of exoplanets. It 
 <p align="center"><sub><b>Figure 3</b> &nbsp;·&nbsp; <i>Inference on a new sequence, the planet remains in the reconstruction error</i></sub></p>
 
 
-**In the full evaluation, on more than 30 independent observations held out from training, taken with the SPHERE instrument on ESO's Very Large Telescope (Paranal, Chile), SpeckleNet models outperform the best annular PCA at every separation tested, and therefore reach deeper detection limits. The quantitative results will be released with the coming paper.**
+**RESULTS.** In the full evaluation, on more than 30 independent observations held out from training, taken with the SPHERE instrument on ESO's Very Large Telescope (Paranal, Chile), SpeckleNet models outperform the best annular PCA at every separation tested, and therefore reach deeper detection limits. The quantitative results will be released with the coming paper.
 
 ## Deep learning overview
 
