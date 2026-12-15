@@ -43,7 +43,7 @@ SpeckleNet is a PyTorch pipeline for exoplanet imaging using self-supervised inp
 <p align="center"><sub><b>Figure 3</b> &nbsp;·&nbsp; <i>Inference on a new sequence, the planet remains in the reconstruction error</i></sub></p>
 
 
-**RESULTS.** In the full evaluation, on more than 30 independent observations held out from training, taken with the SPHERE instrument on ESO's Very Large Telescope (Paranal, Chile), SpeckleNet models outperform the best annular PCA at every separation tested, and therefore reach deeper detection limits. The quantitative results will be released with the coming paper.
+- **RESULTS.** In the full evaluation, on more than 30 independent observations held out from training, taken with the SPHERE instrument on ESO's Very Large Telescope (Paranal, Chile), SpeckleNet models outperform the best annular PCA at every separation tested, and therefore reach deeper detection limits. The quantitative results will be released with the coming paper.
 
 ## Deep learning overview
 
