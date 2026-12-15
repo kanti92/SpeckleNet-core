@@ -153,7 +153,8 @@ def forward(self, x, mask, ref=None, valid=None) -> torch.Tensor   # prediction 
   frame, flagged by `model.fills_all_frames = True`).
 - Hyper-parameters are constructor arguments with the defaults of the research code; the registry maps a
   name to a class: `unet`, `unet_diffusion`, `unet_frame_attention`, `unet_sym_attention`, `unet_convlstm`,
-  `unet3d`, `mae`, `mae_cross`, `resnet_dilated`, `unetpp`, `construct`, `videomae`. `build_model(name, **kwargs)`.
+  `unet3d`, `mae`, `mae_cross`, `resnet_dilated`, `unetpp`, `construct`, `videomae`, `video_diffusion`, `vae`.
+  `build_model(name, **kwargs)`.
 - `DiffusionUNet` (`unet_diffusion`) is the U-Net trained as a region-aware diffusion model (RAD, Kim, Suh & Lee,
   arXiv 2412.09191). Noise is added only to the hidden pixels, so the visible pixels and the context stay clean at
   every step and filling a mask is the plain reverse process. The network receives the noise level of every pixel
@@ -165,12 +166,25 @@ def forward(self, x, mask, ref=None, valid=None) -> torch.Tensor   # prediction 
   return_samples=True)` returns every fill, their scatter being the uncertainty of the prediction. The flag
   `denoising = True` makes the training step pass the clean target to `forward`, which noises it instead of the
   input, so an injected companion under the mask never reaches the network.
+- `VideoDiffusion` (`video_diffusion`, after the diffusion track of Omer Rochman) is an unconditional diffusion prior of
+  windows of frames, `forward(x (B, T, Cin, H, W), mask) -> (B, T, C, H, W)`, flags `window_based = True` and
+  `prior = True`. A video U-Net (frames as a batch for the 2-D convolutions, residual blocks modulated by the noise
+  level, attention over time whose queries and keys come from the frame times) is wrapped in the EDM preconditioning
+  of Karras et al. (2022) with a variance-preserving schedule. The flag `prior` makes the training step call
+  `prior_loss` on the clean window, a denoising loss at a random noise level weighted by `(alpha/sigma)^2 + 1`; the
+  mask is not used in training. At inference `forward` samples the prior with a predictor-corrector sampler and,
+  after every step, the Predict-Project-Renoise projection (Rochman et al. 2026, arXiv 2601.21033), Adam steps on the
+  noisy state so that its denoised window matches the visible pixels, then noise again to the level of the step.
+  `generate(n, size)` draws new windows with no constraint. Only the data bands are modelled (the context channels
+  are accepted and unused), the frame times are the positions in the window, and the test-time adaptation, which
+  feeds single frames, does not apply. The backbone, the denoiser, the loss and one constrained sampler step were
+  checked against the original implementation to float precision.
 - `VAE` is the one non-masked network, `forward(x, generator=None) -> (recon, mu, logvar)`, trained as a denoiser; it is in the registry as `vae` for convenience.
 - `VideoMAE` works on windows, `forward(x (B, T, Cin, H, W), mask) -> (B, T, C, H, W)`, flag `window_based = True`; the loss is taken on `model.predicted_mask(mask, T)` (whole tubelets).
 - The time models that fill every frame (`unet_sym_attention`, `unet_convlstm`, `unet3d`) return `(B, n+1, C, H, W)`, the frame first and then the slots in `ref` order; the loss weights slot j by `valid[:, j]`. Their context channels go to the frame's slot only, the reference slots receive zeros there, which is what closes the statistics leak of the research code.
 - No network knows about files, cubes, normalisation or losses.
 
-Modules: `base.py` (`MaskedModel`, `prepare_input`, `predict_batch`), `diffusion.py` (`DiffusionUNet`), `blocks.py` (adaptive GroupNorm, residual ConvBlock, DropPath, bottleneck attention, transformer block,
+Modules: `base.py` (`MaskedModel`, `prepare_input`, `predict_batch`), `diffusion.py` (`DiffusionUNet`), `video_diffusion.py` (`VideoDiffusion`, video U-Net, PPR sampler), `blocks.py` (adaptive GroupNorm, residual ConvBlock, DropPath, bottleneck attention, transformer block,
 patch embedding, learned 2-D positional embedding), `unet.py`, `temporal.py` (frame attention, symmetric
 attention, ConvLSTM mixing, 3-D U-Net), `mae.py` (MAE and cross-attention MAE), `videomae.py` (tubelet embedding,
 tube masking, space-time attention), `resnet.py`, `unetpp.py`, `construct.py`, `vae.py`, `registry.py`.

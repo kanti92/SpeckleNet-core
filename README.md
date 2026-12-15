@@ -44,7 +44,7 @@ At inference, a new sequence is inpainted in the same way. Masks hide parts of e
 
 - **Problem.** Self-supervised masked modelling of structured noise in multi-channel image sequences. The model must predict the hidden speckle field from its spatial, temporal and spectral context without ever learning to reproduce the planet, an anomaly up to a million times fainter than the background, which is then detected in the reconstruction error. No labels are needed, and the target must never leak into the input.
 - **Data.** A dataset builder from raw image sequences to HDF5, with a signed-log normalisation for six decades of dynamic range, context channels computed from the rest of each sequence, a split by sequence so that no sequence is shared between training, validation and test, and a random mask generator (free-form shapes, annuli, arcs, patches) with stratified masks at inference that cover every pixel.
-- **Models.** Thirteen architectures in PyTorch behind one masked-model interface. Convolutional encoder–decoders (residual U-Nets, with temporal attention or a ConvLSTM, a 3-D U-Net, a dilated ResNet, U-Net++ and ConStruct), vision transformers (masked autoencoders, with cross-attention to reference frames, and VideoMAE), a region-aware diffusion U-Net and a variational autoencoder.
+- **Models.** Fourteen architectures in PyTorch behind one masked-model interface. Convolutional encoder–decoders (residual U-Nets, with temporal attention or a ConvLSTM, a 3-D U-Net, a dilated ResNet, U-Net++ and ConStruct), vision transformers (masked autoencoders, with cross-attention to reference frames, and VideoMAE), two diffusion models and a variational autoencoder. The two diffusion models use diffusion for inpainting in opposite ways. The region-aware diffusion U-Net is conditional, trained to fill masks with noise added only to the hidden pixels. The video diffusion model is an unconditional prior of whole sequences of frames, which fills a mask at inference by sampling under the constraint of the visible pixels and can also generate new sequences.
 - **Training.** A masked reconstruction loss in units of the photon noise with a physics-informed temporal-consistency term, AdamW with warm-up and cosine schedule, mixed precision, gradient clipping, checkpoints and resume. Test-time training adapts the trained model to each new sequence, to handle the shift between observations, with early stopping on held-out frames.
 - **Evaluation.** On real observations, at two levels. Synthetic anomalies (fake planets) injected at controlled separations and brightness give detection limits, 5σ contrast curves with the small-sample statistics of Mawet et al. (2014), compared sequence by sequence with the classical baselines (annular and full-frame PCA, median ADI). Held-out sequences with known exoplanets and circumstellar disks then test the detection of real signals, through the final images and signal-to-noise maps.
 - **Engineering.** A modular package with a command-line interface, JSON configs, an end-to-end notebook, reproducible runs (every random draw comes from an explicit generator), and a pytest suite run by GitHub Actions on every push.
@@ -75,7 +75,8 @@ specklenet_core/
     data/             io (FITS, npz), clean, normalize, context, split, patches, build (HDF5), loader
     masking/          mask shapes, band modes, stratified coverage, token masks
     models/           base contract, blocks, unet, temporal (attention, ConvLSTM, 3-D), mae, videomae,
-                      diffusion, resnet, unetpp, construct, vae, registry
+                      diffusion (region-aware), video_diffusion (prior + constrained sampling), resnet,
+                      unetpp, construct, vae, registry
     losses/           masked Huber in sigma units, temporal variance, flux preservation, VAE, balancing
     training/         trainer (schedule, AMP, checkpoints, resume), augmentations, test-time training
     inference/        K-pass prediction, residual, ridge gain, derotation, S/N map, classical baselines
@@ -108,7 +109,7 @@ This repository contains the code of SpeckleNet, the whole pipeline from the raw
 
 ## Related work
 
-The temporal-variance objective follows the 4S method of Bonse et al. (2025). The patch-based U-Net baseline reproduces the architecture of ConStruct (Wolf et al. 2024). The diffusion model adapts the region-aware diffusion of [Kim, Suh & Lee (2024)](https://arxiv.org/abs/2412.09191), in which noise is added only to the region to fill, to speckle fields. Principal component analysis in annuli, the reference reduction, is the implementation of VIP (Gomez Gonzalez et al. 2017, Christiaens et al. 2023).
+The temporal-variance objective follows the 4S method of Bonse et al. (2025). The patch-based U-Net baseline reproduces the architecture of ConStruct (Wolf et al. 2024). The diffusion model adapts the region-aware diffusion of [Kim, Suh & Lee (2024)](https://arxiv.org/abs/2412.09191), in which noise is added only to the region to fill, to speckle fields. The video diffusion model and its Predict-Project-Renoise sampler are the work of Omer Rochman ([Rochman et al. 2026](https://arxiv.org/abs/2601.21033)), reimplemented here together with the preconditioning of Karras et al. (2022). Principal component analysis in annuli, the reference reduction, is the implementation of VIP (Gomez Gonzalez et al. 2017, Christiaens et al. 2023).
 
 ## Author
 

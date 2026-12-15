@@ -301,7 +301,7 @@ def test_prepare_input_and_predict_batch(batch):
 def test_registry_and_default_kwargs():
     assert set(MODELS) >= {"unet", "unet_frame_attention", "unet_sym_attention", "unet_convlstm", "unet3d", "mae",
                            "mae_cross", "resnet_dilated", "unetpp", "construct", "videomae", "vae",
-                           "unet_diffusion"}
+                           "unet_diffusion", "video_diffusion"}
     d = default_kwargs("unet")
     assert d["n_bands"] == 2 and d["base_channels"] == 32 and d["depth"] == 4
     d3 = default_kwargs("unet3d")

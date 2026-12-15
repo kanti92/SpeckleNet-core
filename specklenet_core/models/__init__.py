@@ -18,8 +18,9 @@ from .temporal import ConvLSTMUNet, FrameAttentionUNet, GroupUNet, SymAttentionU
 from .unet import UNet, UNetBackbone
 from .unetpp import UNetPlusPlus
 from .vae import VAE
+from .video_diffusion import VideoDiffusion
 from .videomae import VideoMAE
 
 __all__ = ["MaskedModel", "UNet", "UNetBackbone", "DiffusionUNet", "FrameAttentionUNet", "GroupUNet", "SymAttentionUNet", "ConvLSTMUNet",
-           "UNet3D", "MAE", "MAECross", "VideoMAE", "DilatedResNet", "UNetPlusPlus", "ConStruct", "VAE", "MODELS",
+           "UNet3D", "MAE", "MAECross", "VideoMAE", "VideoDiffusion", "DilatedResNet", "UNetPlusPlus", "ConStruct", "VAE", "MODELS",
            "build_model", "default_kwargs"]

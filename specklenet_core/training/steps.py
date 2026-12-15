@@ -98,6 +98,11 @@ def reconstruction_loss(model, x, mask, target, field=None, sigma=None, kind="hu
     """
     C = int(model.n_bands)
     ctx = contextlib.nullcontext() if autocast_ctx is None else autocast_ctx
+    if getattr(model, "prior", False):
+        # an unconditional prior (VideoDiffusion) learns whole clean windows: no mask, its own denoising loss
+        with ctx:
+            loss = model.prior_loss(target, field, generator)
+        return loss, None
     if getattr(model, "window_based", False):
         with ctx:
             out = model(x, mask)

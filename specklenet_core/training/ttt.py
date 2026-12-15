@@ -22,7 +22,7 @@ import torch
 from ..data.context import cube_context, reference_frames
 from ..losses import estimate_sigma
 from ..models import (MAE, VAE, ConStruct, DiffusionUNet, DilatedResNet, FrameAttentionUNet, GroupUNet, UNet, UNetPlusPlus,
-                      VideoMAE)
+                      VideoDiffusion, VideoMAE)
 from .augment import inject_companions
 from .schedule import cosine_lr
 from .steps import pick_device, reconstruction_loss, slot_valid
@@ -53,7 +53,8 @@ def stage_modules(model):
     (MAE, cross-attention MAE, VideoMAE) the last decoder block, its norm and the head versus the whole
     decoder (projection, hidden token, side and positional embeddings, blocks, norm, head); for U-Net++ the
     output node and its up-convolution versus every nested node; for ConStruct the finest level versus every
-    up-convolution and decoder block; for the VAE the last transposed convolution versus the decoder.
+    up-convolution and decoder block; for the video diffusion model the finest up-path level and the 1x1 decoder
+    versus the whole up path and the decoder; for the VAE the last transposed convolution versus the decoder.
     """
     if isinstance(model, (UNet, DiffusionUNet, FrameAttentionUNet, GroupUNet)):
         net = model.net
@@ -70,6 +71,10 @@ def stage_modules(model):
         return [model.up["0_4"], model.node["0_4"], model.out], list(model.up.values()) + list(model.node.values()) + [model.out]
     if isinstance(model, ConStruct):
         return [model.up[-1], model.dec[-1], model.out], list(model.up) + list(model.dec) + [model.out]
+    if isinstance(model, VideoDiffusion):
+        net = model.net
+        return ([net.up_attn[-1], net.up_res[-1], net.decoder],
+                list(net.up) + list(net.up_attn) + list(net.up_res) + [net.decoder])
     if isinstance(model, VAE):
         return [model.deconv2], [model.dfc1, model.dfc2, model.deconv1, model.deconv2]
     raise ValueError(f"no parameter stages are defined for {type(model).__name__}; use params='norm' or 'all'")

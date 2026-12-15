@@ -38,6 +38,8 @@ TINY = {
     "unetpp": dict(n_bands=2, filters=4),
     "construct": dict(n_bands=2, filters=4),
     "videomae": dict(n_bands=2, n_context=5, window=4, tubelet=2, **SMALL_MAE),
+    "video_diffusion": dict(n_bands=2, n_context=5, window=4, hidden_channels=(8, 16), blocks_per_layer=(1, 1),
+                            time_emb=16, attn_head_dim=8),
     "vae": dict(n_bands=2, size=32, latent_dim=8, base_channels=8, hidden=32),
 }
 
@@ -138,7 +140,7 @@ def test_adapt_reference_models_build_their_references(name, cube_norm):
     assert np.isfinite(traj["loss"].iloc[1:]).all() and np.isfinite(traj["holdout_loss"].iloc[0])
 
 
-@pytest.mark.parametrize("name", ("unetpp", "construct", "videomae", "vae"))
+@pytest.mark.parametrize("name", ("unetpp", "construct", "videomae", "video_diffusion", "vae"))
 def test_adapt_refuses_the_families_it_cannot_feed(name, cube_norm):
     torch.manual_seed(0)
     model = build_model(name, **TINY[name])

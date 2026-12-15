@@ -17,6 +17,7 @@ from .resnet import DilatedResNet
 from .temporal import ConvLSTMUNet, FrameAttentionUNet, SymAttentionUNet, UNet3D
 from .unet import UNet
 from .unetpp import UNetPlusPlus
+from .video_diffusion import VideoDiffusion
 from .vae import VAE
 from .videomae import VideoMAE
 
@@ -33,6 +34,7 @@ MODELS = {
     "unetpp": UNetPlusPlus,
     "construct": ConStruct,
     "videomae": VideoMAE,
+    "video_diffusion": VideoDiffusion,
     "vae": VAE,
 }
 
