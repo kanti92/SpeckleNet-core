@@ -1,19 +1,19 @@
 """The three animations of the README, one per ``--part``, each written to ``docs/figures/<part>.gif`` (or
-``<part>_dark.gif`` with ``--theme dark``) unless ``--out`` is given (``dataset.png`` for Figure 1, a still image).
+``<part>_dark.gif`` with ``--theme dark``) unless ``--out`` is given (``dataset.png`` for Figure 2, a still image).
 
-``dataset`` (Figure 1, a still PNG; a ``.gif`` ``--out`` gives the animated version). From telescope observations
-to training samples: one observation as a cube, the archive of
+``dataset`` (Figure 2, a still PNG; a ``.gif`` ``--out`` gives the animated version). From telescope observations
+to training samples (one observation itself is Figure 1, ``make_telescope_animation.py``): the archive of
 sequences split into training, validation and test, and the seven channels of one training sample (the two frames,
 their median and spread over the sequence, and the share of frames used). Needs ``--train-data`` and, for the archive
 icons, ``--gallery`` (a folder of sequences, cached with ``--gallery-cache``).
 
-``models`` (Figure 2). The three approaches to inpainting on one training sample, side by side and at the same time,
+``models`` (Figure 3). The three approaches to inpainting on one training sample, side by side and at the same time,
 each with a new random mask at every training step: a U-Net trained with free-form random masks (``--unet-run``),
 its activations from the encoder to the decoder; a masked autoencoder (``--mae-run``), its patches, tokens and
 predicted patches; and the region-aware diffusion U-Net (``--diffusion-run``), its forward noising of the hidden
 pixels, its training step and its reverse process, all drawn from the trained models.
 
-``inference`` (Figure 3). A new sequence inpainted pass by pass in one channel, the reconstruction and the
+``inference`` (Figure 4). A new sequence inpainted pass by pass in one channel, the reconstruction and the
 reconstruction error, in which a fake planet remains. The sequence is a SPHERE-IRDIS observation in the H2 and H3
 bands from the ESO archive, reduced by the SPHERE Data Center, cropped to 128 px and cleaned with ``Cleaner``, with a
 fake planet of contrast 1e-4 at 430 mas injected by ``evaluation.inject``. The network (``--run``) is the U-Net
@@ -394,7 +394,7 @@ def main():
     ap.add_argument("--cache", default=None, help="where the adapted network and the sequence are kept")
     args = ap.parse_args()
     if args.out is None:
-        ext = ".png" if args.part == "dataset" else ".gif"  # Figure 1 is a still image
+        ext = ".png" if args.part == "dataset" else ".gif"  # Figure 2 is a still image
         args.out = str(FIGURES / f"{args.part}{'_dark' if args.theme == 'dark' else ''}{ext}")
     if args.random_masks:
         global RANDOM_MASKS
@@ -564,7 +564,7 @@ def main():
         """Section 2, three ways to fill in the hidden pixels of one training sample, each compared with the truth:
         a U-Net (stage ``j`` reached), a masked autoencoder (stage ``jm``) and diffusion (step ``k``, schematic);
         -1 = not started."""
-        header(fig, 10.85, "2", "Models", "three ways to fill in the hidden pixels of a training sample", True)
+        header(fig, 10.85, "3", "Models", "three ways to fill in the hidden pixels of a training sample", True)
         fsize = {128: 0.66, 64: 0.52, 32: 0.41, 16: 0.33, 8: 0.26}
         step, s_in = 0.05, 1.05
         x_out, x_truth = 8.95, 10.5  # the last two columns of every row: the filled-in sample and the truth
@@ -833,7 +833,7 @@ def main():
 
     def inference_section(fig, k, show_fill, end, active):
         """Section 3: the new sequence, inpainted pass by pass in both channels (one in the inference part)."""
-        header(fig, 7.05, "3", "Inference", "on a new sequence, what the network cannot reconstruct is the signal",
+        header(fig, 7.05, "4", "Inference", "on a new sequence, what the network cannot reconstruct is the signal",
                active)
         mean, res, filled = (states[k] if show_fill else (states[k - 1] if k > 0 else (None, None, None))) \
             if active else (None, None, None)
@@ -879,9 +879,6 @@ def main():
         if not active:
             fade(fig, 0.72, 7.27)
 
-    data_lohi = [(np.percentile(data[0][1][c][0][sl][field], 1), np.percentile(data[0][1][c][0][sl][field], 99.7))
-                 for c in range(C)]
-
     def stack(fig, x, y, side, frames_, lo_, hi_, step, edge=None, lw=1.6):
         """Frames drawn one behind the other, the first in front."""
         for d in range(len(frames_) - 1, -1, -1):
@@ -906,12 +903,9 @@ def main():
 
     def dataset_section(fig, p, active):
         """Section 1 in three parts: one observation, the training set, and the input of the model."""
-        header(fig, 14.15, "1", "Data", "",
+        header(fig, 14.15, "2", "Training data", "",
                active, text_x=1.5)
-        kind, seq2, _ = data[0]
-        T = seq2.shape[1]
         level, n_shown, split, _ = DATA_PLAN[p] if active else (3, len(gallery), True, 0)
-        t_front = int(round(p / (len(DATA_PLAN) - 1) * (T - 1))) if active else 0
 
         def part_title(x, bold, sub, sub2=None, letter=None):
             if letter:  # the panel letter, hanging left of the title (Fig. 1a, 1b, 1c in the README)
@@ -922,61 +916,20 @@ def main():
             if sub2:
                 fig.text(x / FIG_W, 13.33 / FIG_H, sub2, ha="left", fontsize=8.8, color=P["sub"])
 
-        # (a) one observation: a (C, T, H, W) cube, the front frame plays the sequence
-        side, step, y, n_back, x0 = 1.3, 0.07, 11.45, 6, 0.4
-        part_title(0.4, "What does a telescope observation look like?", "a 4D cube (channels, time, height, width)",
-                   f"= (2, T, {OBS_PX}, {OBS_PX})", letter="a")
-        ts = [(t_front + 5 * d) % T for d in range(n_back)]
-        front = stack(fig, x0, y, side, [seq2[0][t] for t in ts], *data_lohi[0], step)
-        x_arrow = x0 + side + 0.06
-        fig.add_artist(FancyArrowPatch((x_arrow / FIG_W, (y + 0.05) / FIG_H),
-                                       ((x_arrow + 0.38) / FIG_W, (y + 0.43) / FIG_H), transform=fig.transFigure,
-                                       arrowstyle="-|>", mutation_scale=10, color=P["sub"], lw=1.0))
-        fig.text(0.4 / FIG_W, (y - 0.07) / FIG_H, "channel 1 of 2  ·  up to T = 200 frames per observation", ha="left",
-                 va="top", fontsize=8.3, color=P["sub"])
-
-        def at(px, py):  # a pixel of the front frame, in inches on the figure
-            return x0 + (px + 0.5) / (2 * half + 1) * side, y + (py + 0.5) / (2 * half + 1) * side
-
-        guesses = [(half + 0.7 * r_out * np.cos(np.radians(a)), half + 0.7 * r_out * np.sin(np.radians(a)))
-                   for a in (150, 255, 345)]
-        labels = (("The star", "at the centre, dimmed", (half, half)),
-                  ("Speckle noise", "structured, it changes\nslowly in time",
-                   (half + 0.45 * r_out * np.cos(np.radians(25)), half + 0.45 * r_out * np.sin(np.radians(25)))),
-                  ("A planet?", "could be anywhere,\nhidden in the noise", guesses[2]))
-        if level >= 1:
-            front.plot([half], [half], marker="*", ms=11, color=STAR, mec="#333", mew=0.8, zorder=5)
-        if level >= 3:
-            for gx, gy in guesses:
-                front.add_patch(plt.Circle((gx, gy), 2.2 * adi.fwhm, fill=False, color=RING, lw=1.2, ls="--"))
-                front.text(gx, gy, "?", color=RING, ha="center", va="center", fontsize=8.5, fontweight="bold")
-        for i, (bold, sub, (px, py)) in enumerate(labels):
-            if level < i + 1:
-                continue
-            ty = 13.0 - i * 0.6
-            colour = P["planet"] if i == 2 else P["text"]
-            fig.text(2.6 / FIG_W, (ty + 0.1) / FIG_H, bold, ha="left", va="center", fontsize=9.5, fontweight="bold",
-                     color=colour)
-            fig.text(2.6 / FIG_W, (ty - 0.14) / FIG_H, sub, ha="left", va="center", fontsize=8.3, color=P["sub"],
-                     linespacing=1.2)
-            tx, tyy = at(px, py)
-            fig.add_artist(FancyArrowPatch((2.53 / FIG_W, (ty + 0.1) / FIG_H), (tx / FIG_W, tyy / FIG_H),
-                                           transform=fig.transFigure, arrowstyle="-|>", mutation_scale=11,
-                                           color=colour, lw=1.2, connectionstyle="arc3,rad=0.12", zorder=30))
-
-        # (b) many observations, revealed row by row, then split by sequence
-        xb = 4.45
+        # (a) many observations, revealed row by row, then split by sequence (the observation itself is Fig. 1,
+        # made by make_telescope_animation.py)
+        xb = 0.5
         if n_shown:
             part_title(xb, "How do we build the dataset?", ARCHIVE_SIZE, "split by observation to create the training set",
-                       letter="b")
+                       letter="a")
         if split:
             fig.text(xb / FIG_W, 13.1 / FIG_H, f"training {100 - round(100 * VAL_FRAC)} %", ha="left", fontsize=9,
                      fontweight="bold", color=P["accent_text"])
-            fig.text((xb + 1.08) / FIG_W, 13.1 / FIG_H, f"validation {round(100 * VAL_FRAC)} %", ha="left",
+            fig.text((xb + 1.25) / FIG_W, 13.1 / FIG_H, f"validation {round(100 * VAL_FRAC)} %", ha="left",
                      fontsize=9, fontweight="bold", color=P["orange"])
-            fig.text((xb + 2.25) / FIG_W, 13.1 / FIG_H, "test, held out", ha="left", fontsize=9, fontweight="bold",
+            fig.text((xb + 2.65) / FIG_W, 13.1 / FIG_H, "test, held out", ha="left", fontsize=9, fontweight="bold",
                      color=P["test"])
-        cols, pitch_x, pitch_y, s_icon = 6, 0.55, 0.5, 0.36
+        cols, pitch_x, pitch_y, s_icon = 6, 0.72, 0.55, 0.42
         for i in range(min(n_shown, N_ICONS)):
             r, c = divmod(i, cols)
             edge = ((P["orange"] if i in val_icons else P["test"] if i in test_icons else P["accent_text"])
@@ -990,10 +943,10 @@ def main():
         # (c) one sample, as the model sees it, on the last picture: the observation over time on top, the
         # 7 channels of the sample below (the frame, and the median and spread of the other frames over time)
         if not active or p == len(DATA_PLAN) - 1:
-            xc = 8.3
+            xc = 5.75
             part_title(xc, "What is in the training dataset?", "each training observation gives one sample per frame",
-                       f"{N_SAMPLES}, each {t_input.shape[0]} × {INPUT_PX} × {INPUT_PX} px", letter="c")
-            Tt, n_strip, s_strip, pitch = t_cube.shape[1], 7, 0.38, 0.46
+                       f"{N_SAMPLES}, each {t_input.shape[0]} × {INPUT_PX} × {INPUT_PX} px", letter="b")
+            Tt, n_strip, s_strip, pitch = t_cube.shape[1], 9, 0.5, 0.62
             ts = np.linspace(0, Tt - 1, n_strip).round().astype(int)
             ts[n_strip // 2] = t_index
             y_strip = 12.55
@@ -1006,7 +959,7 @@ def main():
                     ax.add_patch(plt.Circle((half, half), r_out - 1, fill=False, color=P["accent_text"], lw=2.0))
                 frame_axes_plain(ax)
             x_end = xc + (n_strip - 1) * pitch + s_strip
-            ix, iy = xb + (link % 6) * 0.55 + 0.36 + 2 * 0.045, 12.45 + 0.18 + 0.045
+            ix, iy = xb + (link % 6) * pitch_x + s_icon + 2 * 0.045, 12.45 + s_icon / 2 + 0.045
             fig.add_artist(FancyArrowPatch((ix / FIG_W, iy / FIG_H), ((xc - 0.05) / FIG_W, (y_strip + s_strip / 2)
                                            / FIG_H), transform=fig.transFigure, arrowstyle="-|>", mutation_scale=11,
                                            color=P["accent_text"], lw=1.3, connectionstyle="arc3,rad=-0.25"))
@@ -1016,8 +969,8 @@ def main():
             fig.text((x_end + 0.05) / FIG_W, (y_strip - 0.07) / FIG_H, "time", ha="left", va="center", fontsize=8,
                      color=P["sub"])
             groups = (("1–2  frame", (0, 1)), ("3–4  median", (2, 3)), ("5–6  spread", (4, 5)), ("7  share", (6,)))
-            ts_, gap, y_row = 0.4, 0.04, 11.3
-            gxs = (xc, xc + 0.98, xc + 1.96, xc + 2.94)
+            ts_, gap, y_row = 0.5, 0.05, 11.25
+            gxs = (xc, xc + 1.4, xc + 2.8, xc + 4.2)
             for (label, idx), gx in zip(groups, gxs):
                 for k, ch in enumerate(idx):
                     ax = box(fig, gx + k * (ts_ + gap), y_row, ts_, ts_)
@@ -1028,8 +981,8 @@ def main():
                          color=P["sub"])
             # the frame comes from the highlighted picture, the statistics from all the others
             x_mid = xc + (n_strip // 2) * pitch + s_strip / 2
-            for gx, colour in ((gxs[0] + 0.42, P["accent_text"]), (gxs[1] + 0.42, P["sub"]),
-                               (gxs[2] + 0.42, P["sub"])):
+            for gx, colour in ((gxs[0] + 0.52, P["accent_text"]), (gxs[1] + 0.52, P["sub"]),
+                               (gxs[2] + 0.52, P["sub"])):
                 x_from = x_mid if colour == P["accent_text"] else gx
                 fig.add_artist(FancyArrowPatch((x_from / FIG_W, (y_strip - 0.16) / FIG_H),
                                                (gx / FIG_W, (y_row + ts_ + 0.2) / FIG_H), transform=fig.transFigure,
@@ -1084,7 +1037,7 @@ def main():
         return im.crop((0, round((FIG_H - top) * DPI), im.width, round((FIG_H - bottom) * DPI)))
 
     frames, durations = [], []
-    if args.part == "dataset" and args.out.endswith(".png"):  # Figure 1 is a still: the last picture, full colour
+    if args.part == "dataset" and args.out.endswith(".png"):  # Figure 2 is a still: the last picture, full colour
         global DPI
         DPI = 2 * DPI  # twice the resolution of the animations, sharp on high-density screens
         picture("data", p=len(DATA_PLAN) - 1).save(args.out, optimize=True)
