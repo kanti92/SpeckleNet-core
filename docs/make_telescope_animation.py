@@ -172,7 +172,7 @@ def main(out):
             artist.remove()
         ax.add_patch(plt.Circle((-215, 405), 19, color=T["accent"], zorder=400))
         ax.text(-215, 405, "1", fontsize=17, fontweight="bold", ha="center", va="center", color="white", zorder=401)
-        ax.text(-180, 405, "Data", fontsize=21, fontweight="bold", ha="left", va="center", color=T["title"])
+        ax.text(-180, 405, "What does a telescope observation look like?", fontsize=21, fontweight="bold", ha="left", va="center", color=T["title"])
         ax.text(-180, 368, "an image sequence of a star taken through a coronagraph, up to 200 frames over one night at two wavelengths", fontsize=13.5,
                 ha="left", va="center", color=T["sub"])
         star = np.array([500.0, 340.0])
@@ -237,8 +237,8 @@ def main(out):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--theme", default="light", choices=("light", "dark"))
-    ap.add_argument("--out", default=None, help="docs/figures/observation[_dark].gif when not given")
+    ap.add_argument("--out", default=None, help="docs/figures/telescope_observation[_dark].gif when not given")
     args = ap.parse_args()
     T.update(THEMES[args.theme])
     dark = "_dark" if args.theme == "dark" else ""
-    main(Path(args.out) if args.out else Path(__file__).parent / "figures" / f"observation{dark}.gif")
+    main(Path(args.out) if args.out else Path(__file__).parent / "figures" / f"telescope_observation{dark}.gif")

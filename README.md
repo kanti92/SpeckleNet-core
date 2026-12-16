@@ -13,8 +13,8 @@ SpeckleNet is a PyTorch pipeline for exoplanet imaging using self-supervised inp
 - **THE TASK.** To directly image exoplanets, a large ground-based telescope is equipped with a coronagraph instrument to take a series of exposures of a star over one night. The result is a sequence of images (3D, or 4D when several wavelengths are recorded). However, even after cleaning and preprocessing, these images are dominated by speckle noise, a pattern of starlight scattered by atmospheric and instrumental aberrations that can be many orders of magnitude brighter than the planets, preventing their detection (Fig. 1). To see the planets, speckle noise needs to be modeled and subtracted from each frame.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/observation_dark.gif">
-  <img alt="A large telescope points at a star, its light goes through a coronagraph to a camera and a simulated image sequence comes out, frame after frame, with the star at the centre, the speckle noise, starlight scattered by the optics with the same size and shape as a planet, and a faint planet hidden in the noise" src="docs/figures/observation.gif">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/telescope_observation_dark.gif">
+  <img alt="A large telescope points at a star, its light goes through a coronagraph to a camera and a simulated image sequence comes out, frame after frame, with the star at the centre, the speckle noise, starlight scattered by the optics with the same size and shape as a planet, and a faint planet hidden in the noise" src="docs/figures/telescope_observation.gif">
 </picture>
 
 <p align="center"><sub><b>Figure 1</b> &nbsp;·&nbsp; <i>A telescope pointed at a star and the image sequence taken through its coronagraph, with the speckle noise and a planet</i></sub></p>
