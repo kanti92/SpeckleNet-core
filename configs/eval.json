@@ -2,7 +2,7 @@
   "data": {"cleaner": {"fov_size": 96, "bad_frames": true, "bad_pixels": true, "max_frames": 200}},
   "evaluate": {
     "K": 20, "weights": "best.pt",
-    "seps_mas": [300, 400, 500, 600, 800, 1000], "contrast": 1e-3, "n_positions": 10, "band": 0,
+    "seps_mas": [150, 200, 250, 300, 400, 500], "contrast": 1e-3, "n_positions": 10, "band": 0,
     "baselines": [{"algo": "pca_annular", "ncomp": 10}, {"algo": "median"}],
     "figure": true
   },

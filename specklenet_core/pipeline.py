@@ -13,6 +13,7 @@ import json
 import logging
 from pathlib import Path
 
+import h5py
 import numpy as np
 import torch
 
@@ -60,6 +61,11 @@ def train_from_config(cfg):
     h5 = Path(cfg.data.output)
     meta = read_meta(h5)
     opts, train_section = _pop_pipeline_keys(cfg.train)
+    with h5py.File(str(h5), "r") as f:
+        has_valid = "valid" in f
+    if not has_valid:
+        log.warning("%s has no validation split (too few sequences for builder.val_frac); training without "
+                    "validation, best.pt is the last epoch", h5)
     n_bands = len(meta["bands"])
     use_context = bool(opts.get("context", True)) and meta.get("context") is not None
     probe = FrameDataset(h5, "train", context=use_context, in_memory=False) if meta.get("frames", True) else None
@@ -74,7 +80,8 @@ def train_from_config(cfg):
     if patch_based:
         if meta.get("patches") is None:
             raise ValueError("the dataset has no patches; build it with builder.patches for a patch model")
-        train, valid = PatchDataset(h5, "train", **kw), PatchDataset(h5, "valid", **kw)
+        train = PatchDataset(h5, "train", **kw)
+        valid = PatchDataset(h5, "valid", **kw) if has_valid else None
         size = meta["patches"]["size"] if isinstance(meta["patches"], dict) and "size" in meta["patches"] else train[0]["x"].shape[-1]
         spec["n_context"] = 0 if cfg.model.name != "vae" else spec.get("n_context", None)
         spec = {k: v for k, v in spec.items() if v is not None}
@@ -83,19 +90,20 @@ def train_from_config(cfg):
     elif window_based:
         window, stride = int(opts.get("window", spec.get("window", 16))), int(opts.get("stride", 1))
         train = WindowDataset(h5, "train", window=window, stride=stride, context=use_context, dtype=kw["dtype"])
-        valid = WindowDataset(h5, "valid", window=window, stride=stride, context=use_context, dtype=kw["dtype"])
+        valid = (WindowDataset(h5, "valid", window=window, stride=stride, context=use_context, dtype=kw["dtype"])
+                 if has_valid else None)
         size = meta["size"]
     else:
         reference = opts.get("reference", {"n": getattr(model, "n_ref", 4)} if needs_ref else None)
         train = FrameDataset(h5, "train", context=use_context, reference=reference, **kw)
-        valid = FrameDataset(h5, "valid", context=use_context, reference=reference, **kw)
+        valid = FrameDataset(h5, "valid", context=use_context, reference=reference, **kw) if has_valid else None
         size = meta["size"]
     sampler = None if cfg.model.name == "vae" else make_sampler(cfg, size, patch_based)
 
     tcfg = TrainConfig.from_dict({"checkpoint_dir": cfg.run_dir, "seed": cfg.seed, **train_section})
     train_loader = make_loader(train, tcfg.batch_size, shuffle=True, num_workers=tcfg.num_workers, generator=g,
                                balance_cubes=bool(opts.get("balance_cubes", False)))
-    val_loader = make_loader(valid, tcfg.batch_size, shuffle=False, num_workers=tcfg.num_workers) if len(valid) else None
+    val_loader = make_loader(valid, tcfg.batch_size, shuffle=False, num_workers=tcfg.num_workers) if valid is not None and len(valid) else None
     fwhm = float(np.mean(list(meta["fwhm"].values()))) if meta.get("fwhm") else None
     normalizer = Normalizer.from_dict(meta["normalizer"]) if meta.get("normalizer") else None
     trainer = Trainer(model, sampler, train_loader, val_loader, tcfg, device=cfg.device, fwhm_px=fwhm,
@@ -154,8 +162,10 @@ def _weights_path(cfg, run_dir, adi, section):
         if not path.exists():
             raise FileNotFoundError(f"no adapted weights for {adi.name}; run `specklenet ttt` first ({path})")
         return path
-    path = Path(w)
-    return path if path.exists() else Path(run_dir) / w
+    in_run = Path(run_dir) / w
+    if in_run.exists() or not Path(w).exists():
+        return in_run
+    return Path(w)
 
 
 def _run_context(run_cfg):
@@ -174,7 +184,7 @@ def _load_for_cube(cfg, cube_path, section):
     model, sampler, normalizer, run_cfg = load_run(cfg.run_dir, cfg.device)
     adi, _ = prepare_cube(cfg, cube_path, normalizer)
     weights = _weights_path(cfg, cfg.run_dir, adi, section)
-    if weights.name != "best.pt":
+    if weights.resolve() != (Path(cfg.run_dir) / "best.pt").resolve():
         model.load_state_dict(load_checkpoint(weights, cfg.device or "cpu")["model"])
         model.eval()
     return model, sampler, normalizer, run_cfg, adi, weights
@@ -261,6 +271,11 @@ def evaluate_from_config(cfg, cube_path):
     out = Path(section.get("out") or Path(cfg.run_dir) / "evaluate" / adi.name)
     out.mkdir(parents=True, exist_ok=True)
     seps = [float(s) for s in section.get("seps_mas", [300, 400, 500, 600, 800])]
+    r_max_mas = float(adi.px_to_mas(min(adi.cube.shape[-2:]) / 2 - adi.fwhm))
+    outside = [s for s in seps if s > r_max_mas]
+    if outside:
+        raise ValueError(f"separations {outside} mas fall outside the field of {adi.name} (at most "
+                         f"{r_max_mas:.0f} mas for a full aperture ring); change evaluate.seps_mas")
     curve_kw = dict(n_positions=int(section.get("n_positions", 10)), fpf=section.get("fpf", 2.867e-7),
                     band=section.get("band", 0), start_pa=float(section.get("start_pa", 0.0)),
                     golden=bool(section.get("golden", True)), imlib=section.get("imlib", "vip-fft"))

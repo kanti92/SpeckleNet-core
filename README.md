@@ -67,7 +67,9 @@ Install the package and run the whole chain on synthetic data in a few minutes o
 
 ```bash
 pip install -e .[dev]
-specklenet synthetic --out datasets/cubes/train00.npz --seed 0 --star-counts 1e8 --speckle-level 0.03 --modulation 0.3   # repeat with a few seeds
+for s in 0 1 2 3 4; do                                         # five training sequences, one kept for validation
+  specklenet synthetic --out datasets/cubes/train0$s.npz --seed $s --star-counts 1e8 --speckle-level 0.03 --modulation 0.3
+done
 specklenet synthetic --out datasets/cubes/clean.npz   --seed 100 --star-counts 1e8 --speckle-level 0.03 --modulation 0.3
 specklenet synthetic --out datasets/cubes/planet.npz  --seed 101 --star-counts 1e8 --speckle-level 0.03 --modulation 0.3 --companion 350,60,1e-5
 specklenet build    --config configs/build.json                  # the train*.npz cubes, cleaned, normalised, HDF5

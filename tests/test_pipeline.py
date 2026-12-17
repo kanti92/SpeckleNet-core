@@ -112,3 +112,45 @@ def test_evaluate_command_writes_the_curves(run):
     assert list(paired.columns) == ["sep_mas", "contrast_a", "contrast_b", "dmag", "reached"]
     summary = json.loads((out / "summary.json").read_text())
     assert set(summary["gain_mag"]) == {"median", "pca_k2"} and summary["seps_mas"] == [150.0, 200.0]
+
+
+def test_train_without_a_validation_split(tmp_path):
+    cubes = tmp_path / "cubes"
+    cubes.mkdir()
+    main(["synthetic", "--out", str(cubes / "c0.npz"), "--frames", "12", "--size", "48", "--seed", "0"])
+    cfg = {"data": {"root": str(cubes), "pattern": "*.npz", "output": str(tmp_path / "train.h5"),
+                    "cleaner": {"bad_frames": False, "bad_pixels": False}, "builder": {"val_frac": 0.2}},
+           "mask": {"width_px": 4, "gap_px": 4},
+           "model": {"name": "unet", "kwargs": {"base_channels": 8, "depth": 2, "blocks_per_level": 1}},
+           "train": {"epochs": 1, "batch_size": 8, "lr": 3e-3}, "run_dir": str(tmp_path / "run"), "seed": 0}
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(cfg))
+    main(["build", "--config", str(path)])
+    main(["train", "--config", str(path)])
+    assert (tmp_path / "run" / "best.pt").exists()
+
+
+def test_weights_of_another_run_named_best_are_loaded(run):
+    import torch
+
+    from specklenet_core.config import load_config
+    from specklenet_core.pipeline import _load_for_cube
+
+    root, path, cfg = run
+    main(["train", "--config", str(path)])
+    other = root / "run_other"
+    main(["train", "--config", str(path), f"run_dir={other}", "train.epochs=1", "seed=1"])
+    run_cfg = load_config(str(path))
+    model, *_, weights = _load_for_cube(run_cfg, root / "cubes" / "c1.npz", {"weights": str(other / "best.pt")})
+    assert weights == other / "best.pt"
+    expected = torch.load(other / "best.pt", map_location="cpu", weights_only=False)["model"]
+    for k, v in model.state_dict().items():
+        assert torch.equal(v.cpu(), expected[k].cpu()), k
+
+
+def test_evaluate_rejects_separations_outside_the_field(run):
+    root, path, cfg = run
+    main(["train", "--config", str(path)])
+    with pytest.raises(ValueError, match="outside the field"):
+        main(["evaluate", "--config", str(path), "--cube", str(root / "cubes" / "c1.npz"), "evaluate.K=2",
+              "evaluate.seps_mas=[150, 1000]", "evaluate.n_positions=2"])
