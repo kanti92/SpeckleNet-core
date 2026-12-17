@@ -6,8 +6,7 @@
 [![tests](https://github.com/kanti92/SpeckleNet-core/actions/workflows/tests.yml/badge.svg)](https://github.com/kanti92/SpeckleNet-core/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-SpeckleNet is a PyTorch pipeline for anomaly detection in image sequences by self-supervised inpainting, applied to the direct imaging of exoplanets. U-Net, vision-transformer and diffusion models learn to reconstruct the stellar speckle noise of telescope observations from masked inputs, and planets, up to a million times fainter than this noise, appear in the reconstruction error. 
-The [Summary](#summary) explains the problem and the method with animations, the [Deep learning overview](#deep-learning-overview) lists the data pipeline, models, training and evaluation, and the [Quickstart](#quickstart) runs the whole chain on synthetic data in a few minutes. [docs/background.md](docs/background.md) gives a more detailed explanation of exoplanet direct imaging.
+SpeckleNet is a PyTorch pipeline for exoplanet direct imaging by self-supervised inpainting. U-Net, vision-transformer and diffusion models learn to reconstruct the stellar speckle noise of telescope image sequences from masked inputs, and planets, up to a million times fainter than this noise, are detected as anomalies in the reconstruction error. On this page, the [Summary](#summary) explains the problem and the method with animations, the [Deep learning overview](#deep-learning-overview) lists the data pipeline, models, training and evaluation, and the [Quickstart](#quickstart) runs the whole chain on synthetic data in a few minutes. [docs/background.md](docs/background.md) gives a more detailed explanation of exoplanet direct imaging.
 
 ## Summary
 
