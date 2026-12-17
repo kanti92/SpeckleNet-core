@@ -47,9 +47,8 @@ and never in the loss.
 **Style.** Every `.py` starts with `#! /usr/bin/env python`, `__author__ = "Carles Cantero Mitjans"` and a module
 docstring indented by four spaces that says what the module does and why in two to ten lines. Functions and
 classes carry numpy-style docstrings. Comments explain decisions, not syntax. `ruff` with `E9` and `F` must pass,
-line length 120. No code, comment, docstring or commit mentions an AI assistant. No cluster paths, accounts, star
-or target names, survey tables, internal file names or results anywhere in the repository; file-name conventions
-of a public data centre are allowed only inside `data/io.py` as an optional adapter.
+line length 120.
+The file-name conventions of a public data centre appear only inside `data/io.py`, as an optional adapter.
 
 **Tests.** `pytest` on CPU with the synthetic cube, every test under a few seconds, the whole suite under two
 minutes. Networks are tested at tiny sizes (frames of 32 or 48 pixels, 8 channels). Nothing in the tests reads a
@@ -71,7 +70,7 @@ class ADICube:
     meta: dict = {}
 ```
 
-Helpers: `n_bands`, `n_frames`, `size`, `center`, `mas_to_px`, `px_to_mas`, `with_cube(cube, **meta)`,
+The helpers are `n_bands`, `n_frames`, `size`, `center`, `mas_to_px`, `px_to_mas`, `with_cube(cube, **meta)`,
 `select_frames(idx)`, `to_dict()`, `from_dict(d)`.
 
 ## synthetic
@@ -152,7 +151,7 @@ def forward(self, x, mask, ref=None, valid=None) -> torch.Tensor   # prediction 
 - The output is `(B, n_bands, H, W)` (or `(B, n+1, n_bands, H, W)` for the symmetric time models that fill every
   frame, flagged by `model.fills_all_frames = True`).
 - Hyper-parameters are constructor arguments with the defaults of the research code; the registry maps a
-  name to a class: `unet`, `unet_diffusion`, `unet_frame_attention`, `unet_sym_attention`, `unet_convlstm`,
+  name to a class, namely `unet`, `unet_diffusion`, `unet_frame_attention`, `unet_sym_attention`, `unet_convlstm`,
   `unet3d`, `mae`, `mae_cross`, `resnet_dilated`, `unetpp`, `construct`, `videomae`, `video_diffusion`, `vae`.
   `build_model(name, **kwargs)`.
 - `DiffusionUNet` (`unet_diffusion`) is the U-Net trained as a region-aware diffusion model (RAD, Kim, Suh & Lee,
@@ -166,7 +165,7 @@ def forward(self, x, mask, ref=None, valid=None) -> torch.Tensor   # prediction 
   return_samples=True)` returns every fill, their scatter being the uncertainty of the prediction. The flag
   `denoising = True` makes the training step pass the clean target to `forward`, which noises it instead of the
   input, so an injected companion under the mask never reaches the network.
-- `VideoDiffusion` (`video_diffusion`, after the diffusion track of Omer Rochman) is an unconditional diffusion prior of
+- `VideoDiffusion` (`video_diffusion`, after Rochman et al. 2026) is an unconditional diffusion prior of
   windows of frames, `forward(x (B, T, Cin, H, W), mask) -> (B, T, C, H, W)`, flags `window_based = True` and
   `prior = True`. A video U-Net (frames as a batch for the 2-D convolutions, residual blocks modulated by the noise
   level, attention over time whose queries and keys come from the frame times) is wrapped in the EDM preconditioning
@@ -184,7 +183,7 @@ def forward(self, x, mask, ref=None, valid=None) -> torch.Tensor   # prediction 
 - The time models that fill every frame (`unet_sym_attention`, `unet_convlstm`, `unet3d`) return `(B, n+1, C, H, W)`, the frame first and then the slots in `ref` order; the loss weights slot j by `valid[:, j]`. Their context channels go to the frame's slot only, the reference slots receive zeros there, which is what closes the statistics leak of the research code.
 - No network knows about files, cubes, normalisation or losses.
 
-Modules: `base.py` (`MaskedModel`, `prepare_input`, `predict_batch`), `diffusion.py` (`DiffusionUNet`), `video_diffusion.py` (`VideoDiffusion`, video U-Net, PPR sampler), `blocks.py` (adaptive GroupNorm, residual ConvBlock, DropPath, bottleneck attention, transformer block,
+The modules are `base.py` (`MaskedModel`, `prepare_input`, `predict_batch`), `diffusion.py` (`DiffusionUNet`), `video_diffusion.py` (`VideoDiffusion`, video U-Net, PPR sampler), `blocks.py` (adaptive GroupNorm, residual ConvBlock, DropPath, bottleneck attention, transformer block,
 patch embedding, learned 2-D positional embedding), `unet.py`, `temporal.py` (frame attention, symmetric
 attention, ConvLSTM mixing, 3-D U-Net), `mae.py` (MAE and cross-attention MAE), `videomae.py` (tubelet embedding,
 tube masking, space-time attention), `resnet.py`, `unetpp.py`, `construct.py`, `vae.py`, `registry.py`.
@@ -271,9 +270,7 @@ adapted weights of the cube. The `evaluate` section lists the baselines as `{"al
 pca, **kwargs}`; every curve is computed with the same injections. `plots.py` draws the two figures
 (`plot_reduction`, `plot_contrast`) with the automatic colour scale of imshow.
 
-## Deviations from this document found while building
-
-Recorded here rather than silently changing the text above.
+## Implementation notes
 
 - `models/base.py` holds `MaskedModel`, `prepare_input` and `predict_batch`; VideoMAE is `window_based`
   and `UNet3D`, `ConvLSTMUNet` and `SymAttentionUNet` are `fills_all_frames`.

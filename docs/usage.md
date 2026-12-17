@@ -4,7 +4,7 @@ This page complements the [Quickstart](../README.md#quickstart) of the README.
 
 ## Configuration
 
-Every command takes one JSON configuration and `section.key=value` overrides on the command line, for example `specklenet train --config configs/train.json model.name=mae train.epochs=50`. The run directory holds the weights (`best.pt`, `last.pt`), the resume point, the history and a `config.json` from which inference rebuilds the model, the mask sampler and the normaliser. `predict` and `evaluate` take `weights=ttt` to use the adapted weights of the cube.
+Every command takes one JSON configuration and `section.key=value` overrides on the command line, for example `specklenet train --config configs/train.json model.name=mae train.epochs=50`. The run directory holds the weights (`best.pt`, `last.pt`), the resume point, the history and a `config.json` from which inference rebuilds the model, the mask sampler and the normaliser. `predict` and `evaluate` take `predict.weights=ttt` and `evaluate.weights=ttt` to use the adapted weights of the cube.
 
 ## Real data
 

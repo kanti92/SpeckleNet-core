@@ -261,6 +261,7 @@ def write_npz(adi, path):
     """Save an ADICube to one ``.npz`` file (arrays plus the meta as JSON), the portable intermediate
     form between the reader and the dataset builder."""
     path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
     d = adi.to_dict()
     np.savez(path, **{k: np.asarray(v) for k, v in d.items()})
     return path

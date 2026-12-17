@@ -6,11 +6,11 @@
 [![tests](https://github.com/kanti92/SpeckleNet-core/actions/workflows/tests.yml/badge.svg)](https://github.com/kanti92/SpeckleNet-core/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-SpeckleNet is a PyTorch pipeline for exoplanet imaging using self-supervised inpainting. It builds training datasets from telescope observations, trains U-Net, vision-transformer and diffusion models to reconstruct stellar speckle noise, and searches for planet signals in the residual images.  The idea of SpeckleNet was presented at the [In the Spirit of Lyot 6 conference](https://www.youtube.com/watch?v=DTm-stt0hEs) (Caltech, USA, February 2026) and at the [On the shoulders of giants conference](https://indico.ict.inaf.it/event/3326/contributions/25209/) (Turin, Italy, March 2026). The summary below walks through the data, the training and the inference, and [docs/background.md](docs/background.md) gives a more detailed explanation of the problem and of exoplanet direct imaging in general.
+SpeckleNet is a PyTorch pipeline for exoplanet imaging using self-supervised inpainting. It builds training datasets from telescope observations, trains U-Net, vision-transformer and diffusion models to reconstruct stellar speckle noise, and searches for planet signals in the residual images. The idea of SpeckleNet was presented at the [In the Spirit of Lyot 6 conference](https://www.youtube.com/watch?v=DTm-stt0hEs) (Caltech, USA, February 2026) and at the [On the shoulders of giants conference](https://indico.ict.inaf.it/event/3326/contributions/25209/) (Turin, Italy, March 2026). The summary below walks through the data, the training and the inference, and [docs/background.md](docs/background.md) gives a more detailed explanation of the problem and of exoplanet direct imaging in general.
 
 ## Summary
 
-- **THE TASK.** To directly image exoplanets, a large ground-based telescope is equipped with a coronagraph instrument to take a series of exposures of a star over one night. The result is a sequence of images (3D, or 4D when several wavelengths are recorded). However, even after cleaning and preprocessing, these images are dominated by speckle noise, a pattern of starlight scattered by atmospheric and instrumental aberrations that can be many orders of magnitude brighter than the planets, preventing their detection (Fig. 1). To see the planets, speckle noise needs to be modeled and subtracted from each frame.
+- **THE TASK.** To directly image exoplanets, a large ground-based telescope is equipped with a coronagraph instrument to take a series of exposures of a star over one night. The result is a sequence of images (3D, or 4D when several wavelengths are recorded). However, even after cleaning and preprocessing, these images are dominated by speckle noise, a pattern of starlight scattered by atmospheric and instrumental aberrations that can be many orders of magnitude brighter than the planets, preventing their detection (Fig. 1). To see the planets, speckle noise needs to be modelled and subtracted from each frame.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/telescope_observation_dark.gif">
@@ -31,7 +31,7 @@ SpeckleNet is a PyTorch pipeline for exoplanet imaging using self-supervised inp
 
 <p align="center"><sub><b>Figure 2</b> &nbsp;·&nbsp; <i>From telescope observations to training samples</i></sub></p>
 
-- **SELF-SUPERVISED INPAINTING.** How the models learn the noise matters. The simplest option, training them to reproduce their input images, does not work, since a model can then learn to copy its input to its output. It reproduces the training images perfectly without learning anything about the noise, and on a new frame it would copy the planet too, removing it again when its prediction is subtracted. SpeckleNet avoids this shortcut by never showing the model the pixels it has to predict. At every training step, a random generator hides parts of each image with masks of a new shape, size and position, and the model learns to predict the hidden pixels from what remains visible, the rest of the image and the other images of the sequence. Speckle noise is correlated, so it can be predicted from this context, but a planet is a small isolated signal that cannot, so the model learns to predict the noise and not the planet. No labels are needed, since the hidden pixels themselves are the targets, which makes the training self-supervised. SpeckleNet implements, trains and evaluates three families of these inpainting models, namely convolutional encoder–decoders such as the U-Net, masked autoencoders based on vision transformers, and diffusion models (Fig. 3).
+- **SELF-SUPERVISED INPAINTING.** How the models learn the noise matters. The simplest option, training them to reproduce their input images, does not work, since a model can then learn to copy its input to its output. It reproduces the training images perfectly without learning anything about the noise, and on a new frame it would copy the planet too, removing it again when its prediction is subtracted. SpeckleNet avoids this shortcut by never showing the model the pixels it has to predict. At every training step, a random generator hides parts of each image with masks of a new shape, size and position, and the model learns to predict the hidden pixels from what remains visible, the rest of the image and the other images of the sequence. Speckle noise is correlated, so it can be predicted from this context, but a planet is a small isolated signal that cannot be, so the model learns to predict the noise and not the planet. No labels are needed, since the hidden pixels themselves are the targets, which makes the training self-supervised. SpeckleNet implements, trains and evaluates three families of these inpainting models, namely convolutional encoder–decoders such as the U-Net, masked autoencoders based on vision transformers, and diffusion models (Fig. 3).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/inpainting_models_dark.gif">
@@ -40,7 +40,7 @@ SpeckleNet is a PyTorch pipeline for exoplanet imaging using self-supervised inp
 
 <p align="center"><sub><b>Figure 3</b> &nbsp;·&nbsp; <i>Three approaches to inpainting a training sample, with a new random mask at every training step</i></sub></p>
 
-- **INFERENCE.** At inference, a new sequence is processed in the same way. Masks hide parts of each frame and the SpeckleNet model predicts the hidden pixels from the visible ones, until every pixel has been predicted several times without being seen (Fig. 4a, b). The result is a prediction of the speckle noise alone, and subtracting it from the frame leaves a residual (Fig. 4c). As in training, the planet cannot be predicted from its context, so it is absent from the prediction and stands out as an anomaly in the residual. Fig. 4 is a small demonstration. A fake planet 10⁻⁴ times as bright as the star was injected into a new sequence, and a SpeckleNet U-Net trained on only four sequences on a laptop, recovers it.
+- **INFERENCE.** At inference, a new sequence is processed in the same way. Masks hide parts of each frame and the SpeckleNet model predicts the hidden pixels from the visible ones, until every pixel has been predicted several times without being seen (Fig. 4a, b). The result is a prediction of the speckle noise alone, and subtracting it from the frame leaves a residual (Fig. 4c). As in training, the planet cannot be predicted from its context, so it is absent from the prediction and stands out as an anomaly in the residual. Fig. 4 is a small demonstration. A fake planet 10⁻⁴ times as bright as the star was injected into a new sequence, and a SpeckleNet U-Net trained on only four sequences on a laptop and adapted to the new sequence by test-time training recovers it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/inference_passes_dark.gif">
@@ -50,14 +50,14 @@ SpeckleNet is a PyTorch pipeline for exoplanet imaging using self-supervised inp
 <p align="center"><sub><b>Figure 4</b> &nbsp;·&nbsp; <i>Inference on a new sequence, the planet remains in the reconstruction error</i></sub></p>
 
 
-- **RESULTS.** In the full evaluation, on more than 30 independent observations held out from training, taken with the SPHERE instrument on ESO's Very Large Telescope (Paranal, Chile), SpeckleNet models outperform the best annular PCA at every separation tested, and therefore reach deeper detection limits. The quantitative results will be released with the coming paper.
+- **RESULTS.** In a first evaluation on 30 observations held out from training, taken with the SPHERE instrument on ESO's Very Large Telescope (Paranal, Chile), SpeckleNet models reach deeper detection limits than annular PCA. The quantitative results will be released with the coming paper.
 
 ## Deep learning overview
 
 - **Problem.** Self-supervised masked modelling of structured noise in multi-channel image sequences. The model must predict the hidden speckle field from its spatial, temporal and spectral context without ever learning to reproduce the planet, an anomaly up to a million times fainter than the background, which is then detected in the reconstruction error. No labels are needed, and the target must never leak into the input.
 - **Data.** A dataset builder from raw image sequences to HDF5, with a signed-log normalisation for six decades of dynamic range, context channels computed from the rest of each sequence, a split by sequence so that no sequence is shared between training, validation and test, and a random mask generator (free-form shapes, annuli, arcs, patches) with stratified masks at inference that cover every pixel.
-- **Models.** Fourteen architectures in PyTorch behind one masked-model interface. Convolutional encoder–decoders (residual U-Nets, with temporal attention or a ConvLSTM, a 3-D U-Net, a dilated ResNet, U-Net++ and ConStruct), vision transformers (masked autoencoders, with cross-attention to reference frames, and VideoMAE), two diffusion models and a variational autoencoder. The two diffusion models use diffusion for inpainting in opposite ways. The region-aware diffusion U-Net is conditional, trained to fill masks with noise added only to the hidden pixels. The video diffusion model is an unconditional prior of whole sequences of frames, which fills a mask at inference by sampling under the constraint of the visible pixels and can also generate new sequences.
-- **Training.** A masked reconstruction loss in units of the photon noise with a physics-informed temporal-consistency term, AdamW with warm-up and cosine schedule, mixed precision, gradient clipping, checkpoints and resume. Test-time training adapts the trained model to each new sequence, to handle the shift between observations, with early stopping on held-out frames.
+- **Models.** Fourteen architectures in PyTorch behind one interface. Convolutional encoder–decoders (residual U-Nets, with temporal attention or a ConvLSTM, a 3-D U-Net, a dilated ResNet, U-Net++ and ConStruct), vision transformers (masked autoencoders, with cross-attention to reference frames, and VideoMAE), two diffusion models and a variational autoencoder. The two diffusion models use diffusion for inpainting in opposite ways. The region-aware diffusion U-Net is conditional, trained to fill masks with noise added only to the hidden pixels. The video diffusion model is an unconditional prior of whole sequences of frames, which fills a mask at inference by sampling under the constraint of the visible pixels and can also generate new sequences.
+- **Training.** A masked reconstruction loss in units of the robust noise level of each band (1.4826 × MAD), with a physics-informed temporal-consistency term, AdamW with warm-up and cosine schedule, mixed precision, gradient clipping, checkpoints and resume. Test-time training adapts the trained model to each new sequence, to handle the shift between observations, with early stopping on held-out frames.
 - **Evaluation.** On real observations, at two levels. Synthetic anomalies (fake planets) injected at controlled separations and brightness give detection limits, 5σ contrast curves with the small-sample statistics of Mawet et al. (2014), compared sequence by sequence with the classical baselines (annular and full-frame PCA, median ADI). Held-out sequences with known exoplanets and circumstellar disks then test the detection of real signals, through the final images and signal-to-noise maps.
 - **Engineering.** A modular package with a command-line interface, JSON configs, an end-to-end notebook, reproducible runs (every random draw comes from an explicit generator), and a pytest suite run by GitHub Actions on every push.
 
@@ -67,13 +67,14 @@ Install the package and run the whole chain on synthetic data in a few minutes o
 
 ```bash
 pip install -e .[dev]
-specklenet synthetic --out cubes/train00.npz --seed 0 --star-counts 1e8 --speckle-level 0.03 --modulation 0.3   # repeat with a few seeds
-specklenet synthetic --out cubes/planet.npz  --seed 101 --star-counts 1e8 --speckle-level 0.03 --modulation 0.3 --companion 350,60,1e-5
-specklenet build    --config configs/build.json                  # clean, normalise, context channels, HDF5
+specklenet synthetic --out datasets/cubes/train00.npz --seed 0 --star-counts 1e8 --speckle-level 0.03 --modulation 0.3   # repeat with a few seeds
+specklenet synthetic --out datasets/cubes/clean.npz   --seed 100 --star-counts 1e8 --speckle-level 0.03 --modulation 0.3
+specklenet synthetic --out datasets/cubes/planet.npz  --seed 101 --star-counts 1e8 --speckle-level 0.03 --modulation 0.3 --companion 350,60,1e-5
+specklenet build    --config configs/build.json                  # the train*.npz cubes, cleaned, normalised, HDF5
 specklenet train    --config configs/train.json                  # masked U-Net + temporal-variance loss
-specklenet predict  --config configs/predict.json --cube cubes/planet.npz   # residual, final image, S/N map
-specklenet evaluate --config configs/eval.json    --cube cubes/clean.npz    # contrast curve vs annular PCA
-specklenet ttt      --config configs/train.json   --cube cubes/planet.npz   # adapt the prior to one cube
+specklenet predict  --config configs/predict.json --cube datasets/cubes/planet.npz   # residual, final image, S/N map
+specklenet evaluate --config configs/eval.json    --cube datasets/cubes/clean.npz    # contrast curve vs annular PCA
+specklenet ttt      --config configs/train.json   --cube datasets/cubes/planet.npz   # adapt the prior to one cube
 ```
 
 The notebook [`notebooks/01_end_to_end_synthetic.ipynb`](notebooks/01_end_to_end_synthetic.ipynb) runs these steps from Python, with the figures, and ends with the contrast curve and the test-time adaptation. It is executed and committed with its outputs, so it can be read without running it. The configuration options, real data and the use of the stages as a library are described in [docs/usage.md](docs/usage.md).
@@ -99,7 +100,8 @@ specklenet_core/
     cli.py            specklenet synthetic | build | train | ttt | predict | evaluate
 configs/              build, train, predict, eval examples
 notebooks/            the end-to-end demonstration on synthetic data
-docs/architecture.md  conventions and the contract between the stages
+docs/                 background, usage, architecture (conventions and the contract between the stages),
+                      the README figures and the scripts that draw them
 tests/                pytest suite, CPU only, on synthetic cubes
 ```
 
@@ -110,7 +112,7 @@ The dependency between stages goes one way, each stage imports only from the sta
 ```bash
 pip install -e .[dev]
 ruff check .      # linter (syntax errors, undefined names, unused imports)
-pytest -q         # 255 tests on synthetic cubes, CPU only, about one minute
+pytest -q         # 265 tests on synthetic cubes, CPU only, about one minute
 ```
 
 The same two commands run in GitHub Actions ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)) on Python 3.10 and 3.12 for every push to `main` and every pull request. The design of the package and the contract between its stages are in [`docs/architecture.md`](docs/architecture.md).

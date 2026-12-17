@@ -1,7 +1,7 @@
 {
   "data": {
     "root": "datasets/cubes",
-    "pattern": "*.npz",
+    "pattern": "train*.npz",
     "output": "datasets/train.h5",
     "cleaner": {"fov_size": 96, "bad_frames": true, "bad_pixels": true, "max_frames": 200},
     "normalizer": {"kind": "signed_log", "scope": "fullframe", "stat": "mean_std"},

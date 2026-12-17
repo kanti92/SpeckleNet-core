@@ -1,5 +1,6 @@
-"""The three animations of the README, one per ``--part``, each written to ``docs/figures/<part>.gif`` (or
-``<part>_dark.gif`` with ``--theme dark``) unless ``--out`` is given (``dataset.png`` for Figure 2, a still image).
+"""Figures 2 to 4 of the README, one per ``--part``, written to ``docs/figures/training_data.png`` (Figure 2, a still
+image), ``inpainting_models.gif`` (Figure 3) and ``inference_passes.gif`` (Figure 4), with ``_dark`` for
+``--theme dark``, unless ``--out`` is given.
 
 ``dataset`` (Figure 2, a still PNG; a ``.gif`` ``--out`` gives the animated version). From telescope observations
 to training samples (one observation itself is Figure 1, ``make_telescope_animation.py``): the archive of
@@ -395,7 +396,9 @@ def main():
     args = ap.parse_args()
     if args.out is None:
         ext = ".png" if args.part == "dataset" else ".gif"  # Figure 2 is a still image
-        args.out = str(FIGURES / f"{args.part}{'_dark' if args.theme == 'dark' else ''}{ext}")
+        stem = {"dataset": "training_data", "models": "inpainting_models", "inference": "inference_passes"}.get(
+            args.part, args.part)
+        args.out = str(FIGURES / f"{stem}{'_dark' if args.theme == 'dark' else ''}{ext}")
     if args.random_masks:
         global RANDOM_MASKS
         RANDOM_MASKS = True
@@ -908,7 +911,7 @@ def main():
         level, n_shown, split, _ = DATA_PLAN[p] if active else (3, len(gallery), True, 0)
 
         def part_title(x, bold, sub, sub2=None, letter=None):
-            if letter:  # the panel letter, hanging left of the title (Fig. 1a, 1b, 1c in the README)
+            if letter:  # the panel letter, hanging left of the title (Fig. 2a, 2b in the README)
                 fig.text((x - 0.05) / FIG_W, 13.72 / FIG_H, letter, ha="right", fontsize=10.5, fontweight="bold",
                          color=P["accent_text"])
             fig.text(x / FIG_W, 13.72 / FIG_H, bold, ha="left", fontsize=10.5, fontweight="bold", color=P["text"])
